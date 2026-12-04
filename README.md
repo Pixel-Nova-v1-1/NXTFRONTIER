@@ -89,16 +89,19 @@ Configure the key settings in `.env`:
 | `API_HOST` / `API_PORT` | FastAPI bind host and port | `127.0.0.1` / `5055` |
 | `INTERNAL_API_URL` | Upstream FastAPI URL for Next.js `/api/*` proxy | `http://127.0.0.1:5055` |
 | `GOOGLE_CLASSROOM_CLIENT_ID` / `GOOGLE_CLASSROOM_CLIENT_SECRET` | Google OAuth web application credentials (backend only) | *(unset = Classroom disabled)* |
-| `GOOGLE_CLASSROOM_REDIRECT_URI` | OAuth callback URL registered with Google | `http://localhost:5055/api/classroom/oauth/callback` |
+| `GOOGLE_CLASSROOM_REDIRECT_URI` | OAuth callback URL registered with Google; defaults to Render's `RENDER_EXTERNAL_URL` when available | `http://localhost:5055/api/classroom/oauth/callback` locally |
 | `GOOGLE_CLASSROOM_FRONTEND_URL` | Frontend origin used after Google authorization | `http://localhost:3000` |
 
 ### Google Classroom Setup
 
 1. In [Google Cloud Console](https://console.cloud.google.com/), create/select a project and enable both the **Google Classroom API** and **Google Drive API**.
 2. Configure the OAuth consent screen and declare `classroom.courses.readonly`, `classroom.coursework.me.readonly`, and `drive.readonly`. While testing, add your Google account as a test user.
-3. Create an OAuth client ID with application type **Web application**. Add this authorized redirect URI exactly:
+3. Create an OAuth client ID with application type **Web application**. For local development, add this authorized redirect URI:
    `http://localhost:5055/api/classroom/oauth/callback`
-4. Put the client ID and secret in the backend `.env` as `GOOGLE_CLASSROOM_CLIENT_ID` and `GOOGLE_CLASSROOM_CLIENT_SECRET`. Set the redirect URI and frontend URL if your local ports or deployment URLs differ, then restart the backend.
+   For Render, add the deployed API callback instead, for example:
+   `https://nova-study-api.onrender.com/api/classroom/oauth/callback`
+   The callback sent to Google must exactly match an authorized redirect URI.
+4. Put the client ID and secret in the backend environment as `GOOGLE_CLASSROOM_CLIENT_ID` and `GOOGLE_CLASSROOM_CLIENT_SECRET`. In Render, set `GOOGLE_CLASSROOM_FRONTEND_URL` to the deployed frontend URL (for example, `https://nova-study-frontend.vercel.app`) so successful authorization returns to the live app. Set `GOOGLE_CLASSROOM_REDIRECT_URI` to the exact Render callback registered with Google, or leave it unset to use Render's `RENDER_EXTERNAL_URL`. For local development, keep the localhost defaults.
 5. In Nova Study, open **Google Classroom** and connect your Google account. If you had already connected Classroom before enabling Drive imports, choose **Update Drive permission** to consent to the additional scope.
 
 The integration requests read-only access to courses, the signed-in student's coursework, and Google Drive. Google Drive's `drive.readonly` scope technically permits reading all files in that user's Drive; Nova Study only requests files attached to the selected Classroom coursework and imports Google Docs and PDFs. Other attachments remain links in the assignment brief. The imported notes and files are searchable through Nova Study. The integration does not submit work or change grades. Google classifies `drive.readonly` as a restricted scope; public deployment may require OAuth verification and a security assessment. See Google's [Drive scope guidance](https://developers.google.com/workspace/drive/api/guides/api-specific-auth).

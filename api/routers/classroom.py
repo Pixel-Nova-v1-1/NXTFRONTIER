@@ -78,10 +78,15 @@ def _client_secret() -> str | None:
 
 
 def _redirect_uri() -> str:
-    return os.getenv(
-        "GOOGLE_CLASSROOM_REDIRECT_URI",
-        "http://localhost:5055/api/classroom/oauth/callback",
-    ).strip()
+    configured_uri = os.getenv("GOOGLE_CLASSROOM_REDIRECT_URI", "").strip()
+    if configured_uri:
+        return configured_uri
+
+    render_url = os.getenv("RENDER_EXTERNAL_URL", "").strip().rstrip("/")
+    if render_url:
+        return f"{render_url}/api/classroom/oauth/callback"
+
+    return "http://localhost:5055/api/classroom/oauth/callback"
 
 
 def _frontend_url() -> str:

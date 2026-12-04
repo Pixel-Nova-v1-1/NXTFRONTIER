@@ -11,6 +11,27 @@ from nova_study.database.connection import db_fetch_all, db_fetch_one
 from nova_study.database.migrations import run_migrations
 
 
+def test_classroom_redirect_uri_uses_render_url_when_not_explicitly_configured(monkeypatch):
+    from api.routers.classroom import _redirect_uri
+
+    monkeypatch.delenv("GOOGLE_CLASSROOM_REDIRECT_URI", raising=False)
+    monkeypatch.setenv("RENDER_EXTERNAL_URL", "https://nova-study-api.onrender.com/")
+
+    assert _redirect_uri() == "https://nova-study-api.onrender.com/api/classroom/oauth/callback"
+
+
+def test_classroom_redirect_uri_prefers_explicit_configuration(monkeypatch):
+    from api.routers.classroom import _redirect_uri
+
+    monkeypatch.setenv(
+        "GOOGLE_CLASSROOM_REDIRECT_URI",
+        "https://api.example.com/api/classroom/oauth/callback",
+    )
+    monkeypatch.setenv("RENDER_EXTERNAL_URL", "https://another-api.onrender.com")
+
+    assert _redirect_uri() == "https://api.example.com/api/classroom/oauth/callback"
+
+
 @pytest.fixture
 def classroom_db(tmp_path, monkeypatch):
     database_path = tmp_path / "classroom_test.db"
