@@ -1,16 +1,41 @@
 'use client'
 
 import { useState, useEffect } from 'react'
+import type { ComponentProps } from 'react'
 import { useRouter } from 'next/navigation'
 import { useAuth } from '@/lib/hooks/use-auth'
-import { useAuthStore } from '@/lib/stores/auth-store'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
-import { AlertCircle, CheckCircle2 } from 'lucide-react'
+import { AlertCircle, CheckCircle2, Eye, EyeOff } from 'lucide-react'
 import { LoadingSpinner } from '@/components/common/LoadingSpinner'
 import { NovaLogo } from '@/components/common/NovaLogo'
+
+function PasswordInput(props: Omit<ComponentProps<typeof Input>, 'type' | 'className'>) {
+  const [visible, setVisible] = useState(false)
+
+  return (
+    <div className="relative">
+      <Input
+        {...props}
+        type={visible ? 'text' : 'password'}
+        className="pr-10 [&::-ms-reveal]:hidden"
+      />
+      <Button
+        type="button"
+        variant="ghost"
+        size="icon"
+        className="absolute right-1 top-1/2 size-7 -translate-y-1/2 text-muted-foreground"
+        aria-label={visible ? 'Hide password' : 'Show password'}
+        aria-controls={props.id}
+        onClick={() => setVisible((current) => !current)}
+      >
+        {visible ? <EyeOff aria-hidden="true" /> : <Eye aria-hidden="true" />}
+      </Button>
+    </div>
+  )
+}
 
 export function LoginForm() {
   const [mode, setMode] = useState<'login' | 'signup'>('login')
@@ -19,39 +44,21 @@ export function LoginForm() {
   const [password, setPassword] = useState('')
   const [notice, setNotice] = useState<string | null>(null)
 
-  const { login, loginWithEmail, signupWithEmail, isLoading, error } = useAuth()
-  const { authRequired, authMode, checkAuthRequired, hasHydrated, isAuthenticated } = useAuthStore()
-  const [isCheckingAuth, setIsCheckingAuth] = useState(true)
+  const {
+    login, loginWithEmail, signupWithEmail, isLoading, error,
+    authMode, authInitialized, isAuthenticated,
+  } = useAuth()
   const router = useRouter()
 
   useEffect(() => {
-    if (!hasHydrated) return
-
-    const checkAuth = async () => {
-      try {
-        const required = await checkAuthRequired()
-        if (!required) {
-          router.push('/dashboard')
-        }
-      } catch (err) {
-        console.error('Error checking auth requirement:', err)
-      } finally {
-        setIsCheckingAuth(false)
-      }
+    if (authInitialized && isAuthenticated) {
+      const redirectPath = sessionStorage.getItem('redirectAfterLogin')
+      sessionStorage.removeItem('redirectAfterLogin')
+      router.replace(redirectPath || '/dashboard')
     }
+  }, [authInitialized, isAuthenticated, router])
 
-    if (authRequired !== null) {
-      if (!authRequired && isAuthenticated) {
-        router.push('/dashboard')
-      } else {
-        setIsCheckingAuth(false)
-      }
-    } else {
-      void checkAuth()
-    }
-  }, [hasHydrated, authRequired, checkAuthRequired, router, isAuthenticated])
-
-  if (!hasHydrated || isCheckingAuth) {
+  if (!authInitialized || isAuthenticated) {
     return (
       <div className="min-h-screen flex items-center justify-center bg-background">
         <LoadingSpinner />
@@ -166,9 +173,10 @@ export function LoginForm() {
                   <Label htmlFor="password" className="text-xs">
                     Password
                   </Label>
-                  <Input
+                  <PasswordInput
+                    key={mode}
                     id="password"
-                    type="password"
+                    autoComplete={mode === 'signup' ? 'new-password' : 'current-password'}
                     placeholder={mode === 'signup' ? 'At least 6 characters' : 'Your password'}
                     value={password}
                     onChange={(e) => setPassword(e.target.value)}
@@ -208,8 +216,10 @@ export function LoginForm() {
             </div>
           ) : (
             <form onSubmit={handlePasswordSubmit} className="space-y-4">
-              <Input
-                type="password"
+              <PasswordInput
+                id="access-password"
+                aria-label="Access password"
+                autoComplete="current-password"
                 placeholder="Access password"
                 value={password}
                 onChange={(e) => setPassword(e.target.value)}

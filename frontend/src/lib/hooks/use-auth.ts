@@ -4,6 +4,21 @@ import { useAuthStore } from '@/lib/stores/auth-store'
 import { useRouter } from 'next/navigation'
 import { useEffect } from 'react'
 
+let initialization: Promise<void> | undefined
+
+function initializeAuth() {
+  initialization ??= (async () => {
+    const { checkAuthRequired, checkAuth } = useAuthStore.getState()
+    try {
+      if (await checkAuthRequired()) await checkAuth()
+    } catch {
+      // The store reports connection errors to the sign-in form.
+    } finally {
+      useAuthStore.setState({ authInitialized: true })
+    }
+  })()
+}
+
 export function useAuth() {
   const router = useRouter()
   const {
@@ -14,79 +29,34 @@ export function useAuth() {
     loginWithEmail,
     signupWithEmail,
     logout,
-    checkAuth,
-    checkAuthRequired,
     error,
     hasHydrated,
-    authRequired,
+    authInitialized,
     authMode,
   } = useAuthStore()
 
   useEffect(() => {
-    if (hasHydrated) {
-      if (authRequired === null) {
-        checkAuthRequired().then((required) => {
-          if (required) {
-            checkAuth()
-          }
-        })
-      } else if (authRequired) {
-        checkAuth()
-      }
-    }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [hasHydrated, authRequired])
+    if (hasHydrated && !authInitialized) initializeAuth()
+  }, [hasHydrated, authInitialized])
 
-  const handleLogin = async (password: string) => {
-    const success = await login(password)
-    if (success) {
-      const redirectPath = sessionStorage.getItem('redirectAfterLogin')
-      if (redirectPath) {
-        sessionStorage.removeItem('redirectAfterLogin')
-        router.push(redirectPath)
-      } else {
-        router.push('/dashboard')
-      }
+  const handleLogout = async () => {
+    try {
+      await logout()
+    } finally {
+      router.push('/login')
     }
-    return success
-  }
-
-  const handleLoginWithEmail = async (email: string, password: string) => {
-    const success = await loginWithEmail(email, password)
-    if (success) {
-      const redirectPath = sessionStorage.getItem('redirectAfterLogin')
-      if (redirectPath) {
-        sessionStorage.removeItem('redirectAfterLogin')
-        router.push(redirectPath)
-      } else {
-        router.push('/dashboard')
-      }
-    }
-    return success
-  }
-
-  const handleSignupWithEmail = async (email: string, password: string, displayName?: string) => {
-    const res = await signupWithEmail(email, password, displayName)
-    if (res.ok && !res.confirmationRequired) {
-      router.push('/dashboard')
-    }
-    return res
-  }
-
-  const handleLogout = () => {
-    logout()
-    router.push('/login')
   }
 
   return {
     isAuthenticated,
-    isLoading: isLoading || !hasHydrated,
+    isLoading: isLoading || !hasHydrated || !authInitialized,
+    authInitialized,
     user,
     authMode,
     error,
-    login: handleLogin,
-    loginWithEmail: handleLoginWithEmail,
-    signupWithEmail: handleSignupWithEmail,
+    login,
+    loginWithEmail,
+    signupWithEmail,
     logout: handleLogout,
   }
 }

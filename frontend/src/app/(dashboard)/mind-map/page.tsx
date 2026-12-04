@@ -2,7 +2,7 @@
 
 import { useEffect, useState } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
-import { GitFork, Loader2, Sparkles, Trash2 } from 'lucide-react'
+import { GitFork, Sparkles, Trash2 } from 'lucide-react'
 import { toast } from 'sonner'
 import { novaApi } from '@/lib/api/novastudy'
 import { QUERY_KEYS } from '@/lib/api/query-client'
@@ -12,6 +12,7 @@ import { PageHeader } from '@/components/common/PageHeader'
 import { Card, CardContent } from '@/components/ui/card'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
+import { PixelLoading } from '@/components/common/PixelLoading'
 import { Badge } from '@/components/ui/badge'
 import {
   Select,
@@ -240,7 +241,7 @@ export default function MindMapPage() {
               >
                 {generating ? (
                   <>
-                    <Loader2 className="h-4 w-4 animate-spin" />
+                    <PixelLoading size="sm" label="Generating mind map" />
                     Mapping...
                   </>
                 ) : (

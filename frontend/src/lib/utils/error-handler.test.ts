@@ -11,6 +11,19 @@ describe('formatApiError', () => {
   it('returns fallback for unknown error', () => {
     expect(formatApiError({})).toBe('An unexpected error occurred')
   })
+
+  it('extracts readable messages from FastAPI validation errors', () => {
+    expect(formatApiError({
+      detail: [
+        { loc: ['body', 'password'], msg: 'Password must have at least 6 characters', input: 'short' },
+        { loc: ['body', 'email'], msg: 'Email is required' },
+      ],
+    })).toBe('Password must have at least 6 characters Email is required')
+  })
+
+  it('uses the supplied fallback when validation details have no readable messages', () => {
+    expect(formatApiError({ detail: [null, { msg: {} }] }, 'Sign up failed.')).toBe('Sign up failed.')
+  })
 })
 
 describe('isNotFoundError', () => {

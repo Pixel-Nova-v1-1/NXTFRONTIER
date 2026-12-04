@@ -2,6 +2,7 @@
 
 import { cn } from '@/lib/utils'
 import type { OperationLifecycle, ProgressMode } from '@/services/progress/progressTypes'
+import { PixelLoading } from './PixelLoading'
 
 interface ProgressIndicatorProps {
   percent: number
@@ -29,67 +30,13 @@ export function ProgressIndicator({
   const isCancelled = lifecycle === 'cancelled'
 
   if (variant === 'ring') {
-    const dim = size === 'sm' ? 28 : size === 'lg' ? 52 : 38
-    const stroke = size === 'sm' ? 3 : 3.5
-    const radius = (dim - stroke) / 2
-    const circumference = 2 * Math.PI * radius
-    const dashOffset = isIndeterminate
-      ? circumference * 0.65
-      : circumference - (safePercent / 100) * circumference
-
-    const strokeColor = isFailed
-      ? 'stroke-destructive'
-      : isCompleted
-        ? 'stroke-emerald-500'
-        : isCancelled
-          ? 'stroke-muted-foreground'
-          : 'stroke-primary'
-
     return (
-      <div
-        role="progressbar"
-        aria-label={label || 'Operation progress'}
-        aria-valuemin={0}
-        aria-valuemax={100}
-        aria-valuenow={isIndeterminate ? undefined : safePercent}
-        className={cn('relative inline-flex items-center justify-center shrink-0', className)}
-        style={{ width: dim, height: dim }}
-      >
-        <svg
-          width={dim}
-          height={dim}
-          viewBox={`0 0 ${dim} ${dim}`}
-          className={cn(
-            '-rotate-90',
-            isIndeterminate && 'animate-spin motion-reduce:animate-none',
-          )}
-        >
-          <circle
-            cx={dim / 2}
-            cy={dim / 2}
-            r={radius}
-            fill="none"
-            strokeWidth={stroke}
-            className="stroke-muted"
-          />
-          <circle
-            cx={dim / 2}
-            cy={dim / 2}
-            r={radius}
-            fill="none"
-            strokeWidth={stroke}
-            strokeLinecap="round"
-            strokeDasharray={circumference}
-            strokeDashoffset={dashOffset}
-            className={cn(strokeColor, 'transition-[stroke-dashoffset] duration-300 ease-out')}
-          />
-        </svg>
-        {!isIndeterminate && size !== 'sm' && (
-          <span className="absolute text-[10px] font-semibold tabular-nums text-foreground">
-            {safePercent}%
-          </span>
-        )}
-      </div>
+      <PixelLoading
+        className={cn(isFailed && 'text-destructive', isCancelled && 'opacity-60', className)}
+        label={label || 'Operation progress'}
+        progress={isIndeterminate ? undefined : safePercent}
+        size={size}
+      />
     )
   }
 

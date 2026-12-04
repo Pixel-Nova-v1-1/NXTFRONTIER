@@ -1,7 +1,7 @@
 'use client'
 
-import { Loader2 } from 'lucide-react'
 import { cn } from '@/lib/utils'
+import { PixelLoading } from './PixelLoading'
 
 interface LoadingStateProps {
   label?: string
@@ -23,7 +23,7 @@ export function LoadingState({
         aria-live="polite"
         className={cn('inline-flex items-center gap-2 text-xs text-muted-foreground', className)}
       >
-        <Loader2 className="h-3.5 w-3.5 animate-spin motion-reduce:animate-none text-primary" />
+        <PixelLoading size="sm" label={label} />
         <span>{label}</span>
       </div>
     )
@@ -38,7 +38,7 @@ export function LoadingState({
         className,
       )}
     >
-      <Loader2 className="h-6 w-6 animate-spin motion-reduce:animate-none text-primary" />
+      <PixelLoading size="md" label={label} />
       <p className="text-sm font-medium text-foreground">{label}</p>
       {description && <p className="text-xs text-muted-foreground max-w-md">{description}</p>}
     </div>

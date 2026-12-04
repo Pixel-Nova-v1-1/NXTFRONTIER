@@ -4,6 +4,9 @@ import { persist } from 'zustand/middleware'
 import apiClient from '@/lib/api/client'
 import { getApiUrl } from '@/lib/config'
 import { getSupabaseBrowserClient } from '@/lib/supabase'
+import { formatApiError } from '@/lib/utils/error-handler'
+import { setAuthToken } from '@/lib/auth-token'
+import type { SupabaseClient } from '@supabase/supabase-js'
 
 export type AuthMode = 'supabase' | 'password' | 'none'
 
@@ -22,6 +25,7 @@ interface AuthState {
   lastAuthCheck: number | null
   isCheckingAuth: boolean
   hasHydrated: boolean
+  authInitialized: boolean
   authRequired: boolean | null
   authMode: AuthMode | null
   setHasHydrated: (state: boolean) => void
@@ -33,9 +37,11 @@ interface AuthState {
     password: string,
     displayName?: string
   ) => Promise<{ ok: boolean; confirmationRequired?: boolean }>
-  logout: () => void
+  logout: () => Promise<void>
   checkAuth: () => Promise<boolean>
 }
+
+let observedClient: SupabaseClient | null = null
 
 export const useAuthStore = create<AuthState>()(
   persist(
@@ -48,6 +54,7 @@ export const useAuthStore = create<AuthState>()(
       lastAuthCheck: null,
       isCheckingAuth: false,
       hasHydrated: false,
+      authInitialized: false,
       authRequired: null,
       authMode: null,
 
@@ -138,7 +145,7 @@ export const useAuthStore = create<AuthState>()(
             return true
           }
           set({
-            error: body.detail || 'Invalid email or password.',
+            error: formatApiError(body, 'Invalid email or password.'),
             isLoading: false,
             isAuthenticated: false,
             token: null,
@@ -169,12 +176,20 @@ export const useAuthStore = create<AuthState>()(
           const body = await resp.json().catch(() => ({}))
           if (!resp.ok) {
             set({
-              error: body.detail || 'Sign up failed.',
+              error: formatApiError(body, 'Sign up failed.'),
               isLoading: false,
             })
             return { ok: false }
           }
           if (body.access_token) {
+            const sb = await getSupabaseBrowserClient()
+            if (sb && body.refresh_token) {
+              const { error } = await sb.auth.setSession({
+                access_token: body.access_token,
+                refresh_token: body.refresh_token,
+              })
+              if (error) throw error
+            }
             set({
               isAuthenticated: true,
               token: body.access_token,
@@ -242,8 +257,7 @@ export const useAuthStore = create<AuthState>()(
         }
       },
 
-      logout: () => {
-        void getSupabaseBrowserClient().then((sb) => sb?.auth.signOut().catch(() => undefined))
+      logout: async () => {
         set({
           isAuthenticated: false,
           token: null,
@@ -251,6 +265,8 @@ export const useAuthStore = create<AuthState>()(
           error: null,
           lastAuthCheck: null,
         })
+        const sb = await getSupabaseBrowserClient().catch(() => null)
+        await sb?.auth.signOut()
       },
 
       checkAuth: async () => {
@@ -263,6 +279,16 @@ export const useAuthStore = create<AuthState>()(
         if (authMode === 'supabase') {
           const sb = await getSupabaseBrowserClient()
           if (sb) {
+            if (observedClient !== sb) {
+              observedClient = sb
+              sb.auth.onAuthStateChange((event, session) => {
+                if (event === 'TOKEN_REFRESHED' && session) {
+                  set({ token: session.access_token })
+                } else if (event === 'SIGNED_OUT') {
+                  set({ isAuthenticated: false, token: null, user: null, lastAuthCheck: null })
+                }
+              })
+            }
             const { data } = await sb.auth.getSession()
             if (data.session?.access_token) {
               activeToken = data.session.access_token
@@ -326,14 +352,24 @@ export const useAuthStore = create<AuthState>()(
     {
       name: 'auth-storage',
       partialize: (state) => ({
-        token: state.token,
-        isAuthenticated: state.isAuthenticated,
-        user: state.user,
-        authMode: state.authMode,
+        token: state.authMode === 'supabase' ? state.token : null,
       }),
+      merge: (persisted, current) => {
+        const saved = persisted as { token?: unknown; authMode?: unknown } | undefined
+        const token = typeof saved?.token === 'string' &&
+          (saved.authMode === undefined || saved.authMode === 'supabase')
+          ? saved.token
+          : null
+        return { ...current, token }
+      },
       onRehydrateStorage: () => (state) => {
         state?.setHasHydrated(true)
       },
     }
   )
 )
+
+setAuthToken(useAuthStore.getState().token)
+useAuthStore.subscribe((state, previous) => {
+  if (state.token !== previous.token) setAuthToken(state.token)
+})
