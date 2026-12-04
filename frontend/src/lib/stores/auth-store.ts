@@ -5,11 +5,8 @@ import apiClient from '@/lib/api/client'
 import { getApiUrl } from '@/lib/config'
 import { getSupabaseBrowserClient } from '@/lib/supabase'
 import { formatApiError } from '@/lib/utils/error-handler'
-<<<<<<< Updated upstream
 import { setAuthToken } from '@/lib/auth-token'
 import type { SupabaseClient } from '@supabase/supabase-js'
-=======
->>>>>>> Stashed changes
 
 export type AuthMode = 'supabase' | 'password' | 'none'
 
