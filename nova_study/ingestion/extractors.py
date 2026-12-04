@@ -1,8 +1,11 @@
 """Lightweight pure-Python document extractors preserving page and slide numbers."""
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
-from typing import List, Optional
+from typing import TYPE_CHECKING, List, Optional
+
+if TYPE_CHECKING:
+    from services.document_extraction.schema import NormalizedDocument
 
 from loguru import logger
 
@@ -48,6 +51,7 @@ class ExtractedDocument:
     page_count: int
     segments: List[ExtractedSegment]
     warnings: List[str]
+    normalized: Optional["NormalizedDocument"] = field(default=None)
 
     @property
     def full_text(self) -> str:
@@ -368,3 +372,46 @@ def extract_study_file(file_path: str) -> ExtractedDocument:
     if ext in (".txt", ".md", ".markdown"):
         return _extract_text_or_markdown(path, ext)
     return _extract_image(path)
+
+
+async def extract_study_file_async(
+    file_path: str,
+    *,
+    document_id: Optional[str] = None,
+    mode: str = "auto",
+) -> ExtractedDocument:
+    """Async extraction using intelligent routing (native PDF, offline OCR, and NVIDIA Nemotron 3.5 Parse)."""
+    from services.document_extraction.router import ExtractionMode, extract_and_normalize_document
+
+    safe_mode: ExtractionMode = mode if mode in ("auto", "nvidia", "offline") else "auto"  # type: ignore[assignment]
+    norm_doc = await extract_and_normalize_document(
+        file_path,
+        document_id=document_id,
+        mode=safe_mode,
+    )
+    segments: List[ExtractedSegment] = []
+    for page in norm_doc.pages:
+        if not page.normalized_text.strip():
+            continue
+        section_title = (
+            page.heading_hierarchy[0]
+            if page.heading_hierarchy
+            else (f"Slide {page.slide_number}" if page.slide_number is not None else f"Page {page.page_number}")
+        )
+        segments.append(
+            ExtractedSegment(
+                text=page.normalized_text,
+                page_number=page.page_number if page.slide_number is None else None,
+                slide_number=page.slide_number,
+                section_title=section_title,
+            )
+        )
+
+    return ExtractedDocument(
+        title=norm_doc.title,
+        file_type=norm_doc.file_type,
+        page_count=norm_doc.page_count,
+        segments=segments,
+        warnings=list(norm_doc.warnings),
+        normalized=norm_doc,
+    )

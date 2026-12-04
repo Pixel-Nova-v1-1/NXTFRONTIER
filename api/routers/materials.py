@@ -1,5 +1,6 @@
 """Study materials upload, extraction status, preview, and management router."""
 
+import json
 import os
 from pathlib import Path
 from typing import Optional
@@ -26,7 +27,8 @@ async def list_materials(subject_id: Optional[str] = Query(None)):
         SELECT
             m.id, m.subject_id, s.name AS subject_name, m.title, m.file_name,
             m.file_type, m.file_size, m.page_count, m.processing_status,
-            m.processing_error, m.created_at, m.updated_at,
+            m.processing_error, m.extraction_method, m.flagged_for_review,
+            m.created_at, m.updated_at,
             (SELECT COUNT(*) FROM extracted_chunks c WHERE c.material_id = m.id) AS chunk_count
         FROM study_materials m
         JOIN subjects s ON s.id = m.subject_id
@@ -43,6 +45,7 @@ async def upload_material(
     subject_id: str = Form(...),
     title: Optional[str] = Form(None),
     process_async: bool = Form(True),
+    extraction_mode: str = Form("auto"),
     file: UploadFile = File(...),
 ):
     """Upload a study file (PDF, PPTX, DOCX, TXT, MD, Image) and extract/index it."""
@@ -92,13 +95,23 @@ async def upload_material(
         ),
     )
 
+    safe_mode = extraction_mode if extraction_mode in ("auto", "nvidia", "offline") else "auto"
     if process_async:
         background_tasks.add_task(
-            extract_and_index_material, mat_id, subject_id, str(dest_path), auto_embed=True
+            extract_and_index_material,
+            mat_id,
+            subject_id,
+            str(dest_path),
+            auto_embed=True,
+            extraction_mode=safe_mode,
         )
     else:
         await extract_and_index_material(
-            mat_id, subject_id, str(dest_path), auto_embed=True
+            mat_id,
+            subject_id,
+            str(dest_path),
+            auto_embed=True,
+            extraction_mode=safe_mode,
         )
 
     material = await get_material(mat_id)
@@ -130,21 +143,39 @@ async def get_material(material_id: str):
         """,
         (material_id,),
     )
+    extraction_metadata = None
+    raw_meta = row.get("extraction_metadata_json")
+    if raw_meta:
+        try:
+            extraction_metadata = json.loads(raw_meta)
+        except Exception:
+            extraction_metadata = None
+
     return {
         **row,
+        "flagged_for_review": bool(row.get("flagged_for_review")),
+        "extraction_metadata": extraction_metadata,
         "chunk_count": len(chunks),
         "chunks": chunks,
     }
 
 
 @router.post("/materials/{material_id}/reprocess")
-async def reprocess_material(material_id: str):
+async def reprocess_material(
+    material_id: str,
+    extraction_mode: str = Query("auto"),
+):
     """Retry extraction and indexing for a study material."""
     row = await db_fetch_one("SELECT * FROM study_materials WHERE id = ?", (material_id,))
     if not row:
         raise NotFoundError(f"Study material '{material_id}' not found")
+    safe_mode = extraction_mode if extraction_mode in ("auto", "nvidia", "offline") else "auto"
     await extract_and_index_material(
-        material_id, row["subject_id"], row["file_path"], auto_embed=True
+        material_id,
+        row["subject_id"],
+        row["file_path"],
+        auto_embed=True,
+        extraction_mode=safe_mode,
     )
     return await get_material(material_id)
 

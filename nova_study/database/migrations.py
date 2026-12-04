@@ -296,9 +296,17 @@ CREATE INDEX IF NOT EXISTS idx_ai_usage_provider_ts ON ai_usage_logs(provider, c
 CREATE INDEX IF NOT EXISTS idx_ai_usage_task ON ai_usage_logs(task);
 """
 
+MIGRATION_3_SQL = """
+ALTER TABLE study_materials ADD COLUMN raw_extracted_text TEXT;
+ALTER TABLE study_materials ADD COLUMN extraction_metadata_json TEXT;
+ALTER TABLE study_materials ADD COLUMN extraction_method TEXT;
+ALTER TABLE study_materials ADD COLUMN flagged_for_review INTEGER NOT NULL DEFAULT 0;
+"""
+
 MIGRATIONS: list[tuple[int, str]] = [
     (1, MIGRATION_1_SQL),
     (2, MIGRATION_2_SQL),
+    (3, MIGRATION_3_SQL),
 ]
 
 

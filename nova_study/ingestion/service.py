@@ -10,7 +10,7 @@ from nova_study.ai.model_router import model_router
 from nova_study.ai.security import redact_secrets
 from nova_study.database.connection import db_execute, db_executemany, db_fetch_all, new_id, now_iso
 from nova_study.ingestion.chunker import chunk_segments
-from nova_study.ingestion.extractors import extract_study_file
+from nova_study.ingestion.extractors import extract_study_file_async
 
 
 async def extract_and_index_material(
@@ -19,17 +19,31 @@ async def extract_and_index_material(
     file_path: str,
     *,
     auto_embed: bool = True,
+    extraction_mode: str = "auto",
 ) -> dict:
-    """Extract document text, preserve page/slide chunks, populate FTS5, and optionally embed."""
+    """Extract document text, preserve page/slide chunks & raw extraction, populate FTS5, and optionally embed."""
     await db_execute(
         "UPDATE study_materials SET processing_status = 'processing', processing_error = NULL, updated_at = ? WHERE id = ?",
         (now_iso(), material_id),
     )
 
     try:
-        extracted = extract_study_file(file_path)
+        extracted = await extract_study_file_async(
+            file_path,
+            document_id=material_id,
+            mode=extraction_mode,
+        )
         full_text = extracted.full_text
         content_hash = hashlib.sha256(full_text.encode("utf-8")).hexdigest()
+        norm_doc = extracted.normalized
+        raw_text = norm_doc.full_raw_text if norm_doc else full_text
+        extraction_method = (
+            ",".join(dict.fromkeys(p.extractor_used for p in norm_doc.pages))
+            if norm_doc and norm_doc.pages
+            else "legacy"
+        )
+        flagged_for_review = 1 if (norm_doc and norm_doc.flagged_for_review) else 0
+        metadata_json = norm_doc.model_dump_json() if norm_doc else None
         chunks = chunk_segments(extracted.segments)
 
         # Clear any prior chunks for idempotent re-indexing
@@ -109,13 +123,19 @@ async def extract_and_index_material(
             """
             UPDATE study_materials
             SET page_count = ?, processing_status = 'completed',
-                processing_error = ?, extracted_text = ?, content_hash = ?, updated_at = ?
+                processing_error = ?, extracted_text = ?, raw_extracted_text = ?,
+                extraction_metadata_json = ?, extraction_method = ?,
+                flagged_for_review = ?, content_hash = ?, updated_at = ?
             WHERE id = ?
             """,
             (
                 extracted.page_count,
                 "; ".join(warnings) if warnings else None,
                 full_text,
+                raw_text,
+                metadata_json,
+                extraction_method,
+                flagged_for_review,
                 content_hash,
                 now_iso(),
                 material_id,
@@ -126,21 +146,24 @@ async def extract_and_index_material(
             "page_count": extracted.page_count,
             "chunks_created": len(chunk_rows),
             "embedded": bool(embeddings),
+            "extraction_method": extraction_method,
+            "flagged_for_review": bool(flagged_for_review),
             "warnings": warnings,
         }
     except Exception as exc:
-        logger.error(f"Failed processing study material {material_id}: {exc}")
+        safe_err = redact_secrets(exc)
+        logger.error(f"Failed processing study material {material_id}: {safe_err}")
         await db_execute(
             """
             UPDATE study_materials
             SET processing_status = 'failed', processing_error = ?, updated_at = ?
             WHERE id = ?
             """,
-            (str(exc)[:400], now_iso(), material_id),
+            (safe_err[:400], now_iso(), material_id),
         )
         return {
             "status": "failed",
-            "error": redact_secrets(exc),
+            "error": safe_err,
         }
 
 

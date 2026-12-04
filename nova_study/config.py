@@ -69,6 +69,19 @@ NVIDIA_EMBEDDING_MODEL = (
     os.environ.get("NVIDIA_EMBEDDING_MODEL", "nvidia/nemotron-3.5-embed-1b").strip()
     or "nvidia/nemotron-3.5-embed-1b"
 )
+NVIDIA_PARSE_MODEL = (
+    os.environ.get("NVIDIA_PARSE_MODEL", "nvidia/nemotron-3.5-parse").strip()
+    or "nvidia/nemotron-3.5-parse"
+)
+NVIDIA_PARSE_URL = (
+    os.environ.get(
+        "NVIDIA_PARSE_URL",
+        "https://ai.api.nvidia.com/v1/retrieval/nvidia/nemotron-3.5-parse/parse",
+    )
+    .strip()
+    .rstrip("/")
+    or "https://ai.api.nvidia.com/v1/retrieval/nvidia/nemotron-3.5-parse/parse"
+)
 
 # Central AI routing & usage controls
 AI_PRIMARY_PROVIDER = os.environ.get("AI_PRIMARY_PROVIDER", "auto").strip().lower() or "auto"

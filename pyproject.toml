@@ -43,7 +43,7 @@ dev = [
 ]
 
 [tool.setuptools]
-package-dir = {"nova_study" = "nova_study", "api" = "api"}
+package-dir = {"nova_study" = "nova_study", "api" = "api", "services" = "services"}
 
 [build-system]
 requires = ["setuptools>=61.0"]
