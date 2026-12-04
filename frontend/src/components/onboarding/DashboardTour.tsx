@@ -14,34 +14,64 @@ const TOUR_STORAGE_KEY = 'nova_dashboard_tour_done'
 
 const TOUR_STEPS: TourStep[] = [
   {
-    target: 'sources',
-    title: 'Study Materials & Sources',
+    target: '/dashboard',
+    title: 'Dashboard',
     description:
-      'Upload your PDFs, lecture notes, and documents in Study Materials. Everything you add here powers your AI Tutor, quizzes, and mind maps.',
+      'Your home base: see your active subjects, uploaded sources, recommended next steps, and quick links to Studio tools.',
   },
   {
-    target: 'classroom',
-    title: 'Google Classroom Sync',
+    target: '/learning-path',
+    title: 'Learning Path',
     description:
-      'Connect your Google Classroom account to import course notes, announcements, and assignments directly into your study workspace.',
+      'Follow a personalized study roadmap ordered by your current mastery and weak concepts.',
   },
   {
-    target: 'next-steps',
-    title: 'Smart Next Steps',
+    target: '/subjects',
+    title: 'My Subjects',
     description:
-      'Get personalized recommendations and see weak concepts that need review, so you always know what to focus on next.',
+      'Organize your courses and subjects, and view materials and progress grouped by each subject.',
   },
   {
-    target: 'ai-tutor',
+    target: '/materials',
+    title: 'Study Materials',
+    description:
+      'Upload PDFs, lecture notes, and documents. Everything you add here powers your AI Tutor, Mind Maps, and Assessments.',
+  },
+  {
+    target: '/classroom',
+    title: 'Google Classroom',
+    description:
+      'Connect your Google Classroom account to import course materials, notes, and assignments directly.',
+  },
+  {
+    target: '/tutor',
     title: 'AI Tutor',
     description:
-      'Ask questions grounded in your uploaded sources. Get clear explanations, citations, and save your recent sessions.',
+      'Chat with a subject-aware AI Tutor grounded in your uploaded sources, with citations, depth controls, and saved recent sessions.',
   },
   {
-    target: 'studio',
-    title: 'Learning Studio',
+    target: '/mind-map',
+    title: 'Mind Maps',
     description:
-      'Turn your study materials into interactive Quizzes, Mind Maps, and Learning Paths in one click.',
+      'Generate visual mind maps from your study materials to see how key concepts connect.',
+  },
+  {
+    target: '/assessments',
+    title: 'Assessments',
+    description:
+      'Take AI-generated quizzes from your materials to test your understanding and track your scores.',
+  },
+  {
+    target: '/knowledge-map',
+    title: 'Knowledge Map',
+    description:
+      'View your concept mastery levels across subjects and quickly spot weak areas that need review.',
+  },
+  {
+    target: '/history',
+    title: 'Learning History',
+    description:
+      'Review your past quiz attempts, study activity, and progress over time.',
   },
 ]
 
@@ -131,15 +161,20 @@ export function DashboardTour({ userKey, ready }: DashboardTourProps) {
   let tooltipLeft = viewportW / 2 - tooltipW / 2
 
   if (rect) {
-    const spaceBelow = viewportH - (rect.top + rect.height)
-    if (spaceBelow >= 210) {
-      tooltipTop = rect.top + rect.height + 14
-    } else if (rect.top >= 210) {
-      tooltipTop = rect.top - 196
+    if (rect.left < 280 && viewportW >= 640) {
+      tooltipLeft = Math.min(viewportW - tooltipW - 16, rect.left + rect.width + 16)
+      tooltipTop = Math.max(16, Math.min(viewportH - 220, rect.top))
     } else {
-      tooltipTop = Math.max(16, Math.min(viewportH - 220, rect.top + 16))
+      const spaceBelow = viewportH - (rect.top + rect.height)
+      if (spaceBelow >= 210) {
+        tooltipTop = rect.top + rect.height + 14
+      } else if (rect.top >= 210) {
+        tooltipTop = rect.top - 196
+      } else {
+        tooltipTop = Math.max(16, Math.min(viewportH - 220, rect.top + 16))
+      }
+      tooltipLeft = Math.max(16, Math.min(viewportW - tooltipW - 16, rect.left))
     }
-    tooltipLeft = Math.max(16, Math.min(viewportW - tooltipW - 16, rect.left))
   }
 
   return (

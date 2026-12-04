@@ -158,7 +158,7 @@ export function AppSidebar({
                   return (
                     <Tooltip key={item.href}>
                       <TooltipTrigger asChild>
-                        <Link href={item.href} onClick={onCloseMobile}>
+                        <Link href={item.href} data-tour={item.href} onClick={onCloseMobile}>
                           {linkButton}
                         </Link>
                       </TooltipTrigger>
@@ -168,7 +168,7 @@ export function AppSidebar({
                 }
 
                 return (
-                  <Link key={item.href} href={item.href} onClick={onCloseMobile}>
+                  <Link key={item.href} href={item.href} data-tour={item.href} onClick={onCloseMobile}>
                     {linkButton}
                   </Link>
                 )
