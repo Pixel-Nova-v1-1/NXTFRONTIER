@@ -313,3 +313,34 @@ export interface SettingsData {
     }>
   }
 }
+
+export interface MindMapNode {
+  id: string
+  label: string
+  summary: string
+  depth: number
+  color_key: string
+  citations: string[]
+  mastery_level?: 'not_started' | 'weak' | 'developing' | 'mastered' | null
+  children: MindMapNode[]
+}
+
+export interface MindMapSummary {
+  id: string
+  subject_id: string
+  subject_name?: string
+  material_id?: string | null
+  material_title?: string | null
+  title: string
+  focus_topic?: string | null
+  node_count: number
+  source_summary?: string | null
+  provider?: string | null
+  model?: string | null
+  created_at: string
+  updated_at: string
+}
+
+export interface MindMapDetail extends MindMapSummary {
+  root_node: MindMapNode
+}

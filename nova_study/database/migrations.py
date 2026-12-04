@@ -303,10 +303,34 @@ ALTER TABLE study_materials ADD COLUMN extraction_method TEXT;
 ALTER TABLE study_materials ADD COLUMN flagged_for_review INTEGER NOT NULL DEFAULT 0;
 """
 
+MIGRATION_4_SQL = """
+CREATE TABLE IF NOT EXISTS mind_maps (
+    id TEXT PRIMARY KEY,
+    user_id TEXT NOT NULL DEFAULT 'student_default',
+    subject_id TEXT NOT NULL,
+    material_id TEXT,
+    title TEXT NOT NULL,
+    focus_topic TEXT,
+    root_node_json TEXT NOT NULL,
+    node_count INTEGER NOT NULL DEFAULT 1,
+    source_summary TEXT,
+    provider TEXT,
+    model TEXT,
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL,
+    FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE,
+    FOREIGN KEY (subject_id) REFERENCES subjects(id) ON DELETE CASCADE,
+    FOREIGN KEY (material_id) REFERENCES study_materials(id) ON DELETE SET NULL
+);
+
+CREATE INDEX IF NOT EXISTS idx_mind_maps_subject ON mind_maps(subject_id, updated_at);
+"""
+
 MIGRATIONS: list[tuple[int, str]] = [
     (1, MIGRATION_1_SQL),
     (2, MIGRATION_2_SQL),
     (3, MIGRATION_3_SQL),
+    (4, MIGRATION_4_SQL),
 ]
 
 

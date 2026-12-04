@@ -1,10 +1,12 @@
 'use client'
 
 import { useState } from 'react'
+import Link from 'next/link'
 import {
   CheckCircle2,
   Clock,
   FileText,
+  GitFork,
   RefreshCw,
   Trash2,
   Upload,
@@ -241,6 +243,14 @@ export default function MaterialsPage() {
             </div>
             {detail && (
               <div className="flex items-center gap-1.5">
+                {detail.processing_status === 'completed' && (
+                  <Link href={`/mind-map?subjectId=${detail.subject_id}&materialId=${detail.id}`}>
+                    <Button variant="outline" size="sm">
+                      <GitFork className="h-3.5 w-3.5 mr-1 text-primary" />
+                      Mind Map
+                    </Button>
+                  </Link>
+                )}
                 <Button
                   variant="outline"
                   size="sm"

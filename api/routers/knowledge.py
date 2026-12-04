@@ -4,9 +4,17 @@ from typing import Optional
 
 from fastapi import APIRouter, Query
 
+from api.models import MindMapExpandNodeRequest, MindMapGenerateRequest
 from nova_study.config import DEFAULT_USER_ID
 from nova_study.database.connection import db_fetch_all
 from nova_study.learning.gap_detector import analyze_mistakes_with_gemini, detect_knowledge_gaps
+from nova_study.learning.mind_map import (
+    delete_mind_map,
+    expand_mind_map_node,
+    generate_mind_map,
+    get_mind_map,
+    list_mind_maps,
+)
 
 router = APIRouter(tags=["knowledge"])
 
@@ -106,3 +114,49 @@ async def get_mistake_analysis(
         tuple(params),
     )
     return {"total_records": len(rows), "patterns": rows}
+
+
+@router.get("/mind-maps")
+async def get_mind_maps(
+    subject_id: Optional[str] = Query(None),
+    material_id: Optional[str] = Query(None),
+):
+    """List saved NotebookLM-style mind maps filtered by subject or study material."""
+    return await list_mind_maps(
+        subject_id=subject_id,
+        material_id=material_id,
+        user_id=DEFAULT_USER_ID,
+    )
+
+
+@router.post("/mind-maps/generate")
+async def create_mind_map(payload: MindMapGenerateRequest):
+    """Generate and persist a hierarchical mind map grounded in uploaded study materials."""
+    return await generate_mind_map(
+        subject_id=payload.subject_id,
+        material_id=payload.material_id,
+        focus_topic=payload.focus_topic,
+        user_id=DEFAULT_USER_ID,
+    )
+
+
+@router.get("/mind-maps/{mind_map_id}")
+async def read_mind_map(mind_map_id: str):
+    """Fetch a saved mind map with its full node tree."""
+    return await get_mind_map(mind_map_id)
+
+
+@router.post("/mind-maps/{mind_map_id}/expand")
+async def expand_mind_map(mind_map_id: str, payload: MindMapExpandNodeRequest):
+    """Expand a specific node in a saved mind map with 2-4 grounded sub-branches."""
+    return await expand_mind_map_node(
+        mind_map_id=mind_map_id,
+        node_id=payload.node_id,
+        user_id=DEFAULT_USER_ID,
+    )
+
+
+@router.delete("/mind-maps/{mind_map_id}")
+async def remove_mind_map(mind_map_id: str):
+    """Delete a saved mind map."""
+    return await delete_mind_map(mind_map_id)

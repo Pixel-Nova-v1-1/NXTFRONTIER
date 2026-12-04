@@ -30,7 +30,14 @@ export default function KnowledgeMapPage() {
         title="Knowledge Map"
         description="Inspect concept-level mastery, prerequisite dependencies, and active knowledge gaps."
         actions={
-          <Select value={subjectId} onValueChange={setSubjectId}>
+          <div className="flex items-center gap-2">
+            <Link href={activeSubjectId ? `/mind-map?subjectId=${activeSubjectId}` : '/mind-map'}>
+              <Button variant="outline" size="sm" className="gap-1.5">
+                <GitBranch className="h-3.5 w-3.5 text-primary" />
+                Interactive Mind Maps
+              </Button>
+            </Link>
+            <Select value={subjectId} onValueChange={setSubjectId}>
             <SelectTrigger className="w-48">
               <SelectValue placeholder="All subjects" />
             </SelectTrigger>
@@ -43,6 +50,7 @@ export default function KnowledgeMapPage() {
               ))}
             </SelectContent>
           </Select>
+          </div>
         }
       />
 

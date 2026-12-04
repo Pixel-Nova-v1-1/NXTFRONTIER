@@ -75,3 +75,13 @@ class ProgressRecordRequest(BaseModel):
     activity_type: str = "study"
     completed_recommendation_id: Optional[str] = None
     practice_correct: Optional[bool] = None
+
+
+class MindMapGenerateRequest(BaseModel):
+    subject_id: str
+    material_id: Optional[str] = None
+    focus_topic: Optional[str] = Field(default=None, max_length=200)
+
+
+class MindMapExpandNodeRequest(BaseModel):
+    node_id: str = Field(..., min_length=1, max_length=80)

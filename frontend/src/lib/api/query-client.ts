@@ -27,6 +27,9 @@ export const QUERY_KEYS = {
   quiz: (id: string) => ['quiz', id] as const,
   attempts: (subjectId?: string) => ['attempts', subjectId ?? 'all'] as const,
   knowledgeMap: (subjectId?: string) => ['knowledge-map', subjectId ?? 'all'] as const,
+  mindMaps: (subjectId?: string, materialId?: string) =>
+    ['mind-maps', subjectId ?? 'all', materialId ?? 'all'] as const,
+  mindMap: (id: string) => ['mind-map', id] as const,
   learningPath: (subjectId?: string) => ['learning-path', subjectId ?? 'all'] as const,
   history: (subjectId?: string) => ['history', subjectId ?? 'all'] as const,
   settings: ['settings'] as const,

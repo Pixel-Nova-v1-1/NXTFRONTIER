@@ -52,8 +52,15 @@ export default function TutorPage() {
   })
 
   useEffect(() => {
-    setMaterialId('all')
-  }, [subjectId])
+    if (typeof window === 'undefined') return
+    const params = new URLSearchParams(window.location.search)
+    const qSub = params.get('subjectId')
+    const qMat = params.get('materialId')
+    const qPrompt = params.get('prompt')
+    if (qSub) setSubjectId(qSub)
+    if (qMat) setTimeout(() => setMaterialId(qMat), 0)
+    if (qPrompt) setInput(qPrompt)
+  }, [])
 
   const loadSession = async (id: string) => {
     try {

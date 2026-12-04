@@ -5,6 +5,8 @@ import type {
   DashboardData,
   KnowledgeGap,
   LearningRecommendation,
+  MindMapDetail,
+  MindMapSummary,
   MistakeRecord,
   PrerequisiteEdge,
   QuizDetail,
@@ -248,6 +250,37 @@ export const novaApi = {
     daily_target_minutes?: number
   }): Promise<SettingsData> => {
     const { data } = await apiClient.put('/settings', payload)
+    return data
+  },
+
+  // NotebookLM-style Mind Maps
+  listMindMaps: async (subjectId?: string, materialId?: string): Promise<MindMapSummary[]> => {
+    const { data } = await apiClient.get('/mind-maps', {
+      params: {
+        ...(subjectId ? { subject_id: subjectId } : {}),
+        ...(materialId ? { material_id: materialId } : {}),
+      },
+    })
+    return data
+  },
+  getMindMap: async (id: string): Promise<MindMapDetail> => {
+    const { data } = await apiClient.get(`/mind-maps/${id}`)
+    return data
+  },
+  generateMindMap: async (payload: {
+    subject_id: string
+    material_id?: string | null
+    focus_topic?: string | null
+  }): Promise<MindMapDetail> => {
+    const { data } = await apiClient.post('/mind-maps/generate', payload)
+    return data
+  },
+  expandMindMapNode: async (mindMapId: string, nodeId: string): Promise<MindMapDetail> => {
+    const { data } = await apiClient.post(`/mind-maps/${mindMapId}/expand`, { node_id: nodeId })
+    return data
+  },
+  deleteMindMap: async (id: string) => {
+    const { data } = await apiClient.delete(`/mind-maps/${id}`)
     return data
   },
 }
