@@ -1,6 +1,7 @@
 'use client'
 
 import { useEffect, useState, useCallback, useRef } from 'react'
+import { usePathname } from 'next/navigation'
 import { ConnectionError } from '@/lib/types/config'
 import { ConnectionErrorOverlay } from '@/components/errors/ConnectionErrorOverlay'
 import { getConfig, resetConfig } from '@/lib/config'
@@ -10,8 +11,10 @@ interface ConnectionGuardProps {
 }
 
 export function ConnectionGuard({ children }: ConnectionGuardProps) {
+  const pathname = usePathname()
+  const isLanding = pathname === '/'
   const [error, setError] = useState<ConnectionError | null>(null)
-  const [isChecking, setIsChecking] = useState(true)
+  const [isChecking, setIsChecking] = useState(!isLanding)
   // Use a ref to track checking status to avoid dependency cycles
   const isCheckingRef = useRef(false)
 
@@ -75,13 +78,19 @@ export function ConnectionGuard({ children }: ConnectionGuardProps) {
     }
   }, []) // Empty dependency array - stable callback
 
-  // Check connection on mount
+  // Check connection on mount (skip on public landing page)
   useEffect(() => {
+    if (isLanding) {
+      setIsChecking(false)
+      setError(null)
+      return
+    }
     checkConnection()
-  }, [checkConnection])
+  }, [checkConnection, isLanding])
 
   // Add keyboard shortcut for retry (R key)
   useEffect(() => {
+    if (isLanding) return
     const handleKeyPress = (e: KeyboardEvent) => {
       if (error && (e.key === 'r' || e.key === 'R')) {
         e.preventDefault()
@@ -91,7 +100,11 @@ export function ConnectionGuard({ children }: ConnectionGuardProps) {
 
     window.addEventListener('keydown', handleKeyPress)
     return () => window.removeEventListener('keydown', handleKeyPress)
-  }, [error, checkConnection])
+  }, [error, checkConnection, isLanding])
+
+  if (isLanding) {
+    return <>{children}</>
+  }
 
   // Show overlay if there's an error
   if (error) {

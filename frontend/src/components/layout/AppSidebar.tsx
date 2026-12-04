@@ -107,7 +107,7 @@ export function AppSidebar({
             </button>
           ) : (
             <>
-              <Link href="/dashboard" onClick={onCloseMobile}>
+              <Link href="/" onClick={onCloseMobile} title="Back to Landing Page">
                 <NovaLogo />
               </Link>
               <Button

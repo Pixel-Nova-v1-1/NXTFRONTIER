@@ -100,12 +100,13 @@ export default function ClassroomPage() {
     window.history.replaceState({}, '', '/classroom')
   }, [queryClient])
 
-  const handleImport = (courseworkId: string) => {
+  const handleImport = (courseworkId: string, itemType?: 'assignment' | 'material') => {
     if (!activeCourseId || !activeSubjectId) return
     importMutation.mutate({
       course_id: activeCourseId,
       coursework_id: courseworkId,
       subject_id: activeSubjectId,
+      item_type: itemType,
     })
   }
 
@@ -248,9 +249,9 @@ export default function ClassroomPage() {
           {activeCourseId && activeSubjectId && (
             <Card>
               <CardHeader>
-                <CardTitle className="text-base font-display">Coursework</CardTitle>
+                <CardTitle className="text-base font-display">Coursework &amp; Notes</CardTitle>
                 <CardDescription>
-                  Imports include the assignment brief and attached Google Docs/PDFs. Other
+                  Imports include assignments, class notes/materials, and attached Google Docs/PDFs. Other
                   attachment types remain links in the brief.
                 </CardDescription>
               </CardHeader>
@@ -275,6 +276,9 @@ export default function ClassroomPage() {
                         <div className="min-w-0 space-y-1">
                           <div className="flex flex-wrap items-center gap-2">
                             <h3 className="font-medium">{item.title}</h3>
+                            <Badge variant="secondary">
+                              {item.item_type === 'material' ? 'Note / Material' : 'Assignment'}
+                            </Badge>
                             {item.state && <Badge variant="outline">{item.state.toLowerCase()}</Badge>}
                           </div>
                           {item.description && (
@@ -300,7 +304,7 @@ export default function ClassroomPage() {
                             size="sm"
                             variant={item.already_imported ? 'outline' : 'default'}
                             disabled={item.already_imported || importMutation.isPending}
-                            onClick={() => handleImport(item.id)}
+                            onClick={() => handleImport(item.id, item.item_type)}
                           >
                             {item.already_imported ? 'Imported' : 'Import'}
                           </Button>

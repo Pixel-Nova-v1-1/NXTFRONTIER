@@ -319,6 +319,7 @@ export const novaApi = {
     course_id: string
     coursework_id: string
     subject_id: string
+    item_type?: 'assignment' | 'material'
   }): Promise<ClassroomImportResponse> => {
     const { data } = await apiClient.post('/classroom/import', payload)
     return data

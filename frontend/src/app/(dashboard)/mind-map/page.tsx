@@ -136,7 +136,7 @@ export default function MindMapPage() {
       <Card>
         <CardContent className="pt-5">
           <div className="grid grid-cols-1 md:grid-cols-12 gap-3 items-end">
-            <div className="md:col-span-3 space-y-1.5">
+            <div className="md:col-span-3 min-w-0 space-y-1.5">
               <label className="text-xs font-medium text-muted-foreground">Subject</label>
               <Select
                 value={subjectId}
@@ -159,7 +159,7 @@ export default function MindMapPage() {
               </Select>
             </div>
 
-            <div className="md:col-span-3 space-y-1.5">
+            <div className="md:col-span-3 min-w-0 space-y-1.5">
               <label className="text-xs font-medium text-muted-foreground">Source Material</label>
               <Select value={materialId} onValueChange={setMaterialId}>
                 <SelectTrigger>
