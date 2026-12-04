@@ -3,11 +3,13 @@
 import { useState } from 'react'
 import Link from 'next/link'
 import { useRouter } from 'next/navigation'
+import { ArrowUpRight, Play } from 'lucide-react'
 import { useDashboard, useMaterials } from '@/lib/hooks/use-novastudy'
 import { MasteryBadge } from '@/components/common/PageHeader'
 import { Button } from '@/components/ui/button'
 import { Progress } from '@/components/ui/progress'
 import { LoadingState } from '@/components/common/LoadingState'
+import { buildYoutubeRecommendations } from '@/lib/utils/youtube-recommendations'
 
 const STUDIO_TOOLS = [
   {
@@ -207,6 +209,7 @@ export default function DashboardPage() {
 
   const { student, overview, subjects, weak_concepts, recommended_activities, recent_assessments } =
     data
+  const videoRecommendations = buildYoutubeRecommendations(weak_concepts, subjects)
 
   const handleAskTutor = (text?: string) => {
     const query = (text ?? promptInput).trim()
@@ -538,6 +541,63 @@ export default function DashboardPage() {
           </div>
         </section>
       </div>
+
+      <section className="rounded-2xl border border-border bg-card p-4 sm:p-5">
+        <div className="mb-4 flex items-center gap-3">
+          <div className="rounded-xl bg-red-500/10 p-2 text-red-500">
+            <Play className="h-4 w-4" aria-hidden="true" />
+          </div>
+          <div>
+            <h2 className="text-sm font-semibold text-foreground">YouTube recommendations</h2>
+            <p className="mt-0.5 text-xs text-muted-foreground">
+              Video searches picked from your focus areas and subjects.
+            </p>
+          </div>
+        </div>
+
+        {videoRecommendations.length === 0 ? (
+          <div className="rounded-xl border border-dashed border-border px-4 py-6 text-center">
+            <p className="text-xs text-muted-foreground">
+              Add a subject to get study video suggestions.
+            </p>
+            <Link
+              href="/subjects"
+              className="mt-2 inline-flex text-xs font-medium text-primary hover:underline"
+            >
+              Add a subject
+            </Link>
+          </div>
+        ) : (
+          <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
+            {videoRecommendations.map((recommendation) => (
+              <a
+                key={recommendation.id}
+                href={recommendation.searchUrl}
+                target="_blank"
+                rel="noopener noreferrer"
+                aria-label={`Search YouTube for ${recommendation.topic} in ${recommendation.subjectName}`}
+                className="group flex min-h-36 flex-col justify-between rounded-xl border border-border bg-muted/20 p-3.5 transition-colors hover:border-red-500/40 hover:bg-muted/50"
+              >
+                <div>
+                  <p className="text-[11px] font-medium uppercase tracking-wide text-muted-foreground">
+                    {recommendation.subjectName}
+                  </p>
+                  <h3 className="mt-1 text-sm font-semibold text-foreground">
+                    {recommendation.topic}
+                  </h3>
+                  <p className="mt-1.5 line-clamp-2 text-xs text-muted-foreground">
+                    {recommendation.reason}
+                  </p>
+                </div>
+                <span className="mt-3 inline-flex items-center gap-1 text-xs font-medium text-red-500">
+                  Find a video
+                  <ArrowUpRight className="h-3.5 w-3.5 transition-transform group-hover:-translate-y-0.5 group-hover:translate-x-0.5" />
+                </span>
+              </a>
+            ))}
+          </div>
+        )}
+      </section>
     </div>
   )
 }
