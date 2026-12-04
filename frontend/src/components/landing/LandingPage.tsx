@@ -310,6 +310,13 @@ export function LandingPage() {
                   <Link href="/assessments">Assessments</Link>
                 </div>
               </div>
+              <div>
+                <p className="footer-col-title">Legal</p>
+                <div className="footer-links">
+                  <Link href="/privacy">Privacy Policy</Link>
+                  <Link href="/terms">Terms of Service</Link>
+                </div>
+              </div>
             </div>
           </div>
 
