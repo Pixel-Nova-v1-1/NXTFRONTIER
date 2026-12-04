@@ -5,8 +5,14 @@ from typing import Any, Awaitable, Callable, Dict, Optional
 from nova_study.ai.base import AIRequest, ComplexityTier, TaskType
 from nova_study.ai.model_router import model_router
 from nova_study.ai.prompt_registry import TUTOR_SYSTEM_PROMPT, build_concept_explanation_prompt
-from nova_study.config import DEFAULT_USER_ID
-from nova_study.database.connection import db_execute, db_fetch_all, db_fetch_one, new_id, now_iso
+from nova_study.database.connection import (
+    db_execute,
+    db_fetch_all,
+    db_fetch_one,
+    get_active_user_id,
+    new_id,
+    now_iso,
+)
 from nova_study.exceptions import InvalidInputError, NotFoundError
 from nova_study.ingestion.retriever import retrieve_relevant_chunks
 from nova_study.learning.gap_detector import analyze_mistakes_with_gemini, detect_knowledge_gaps
@@ -166,8 +172,9 @@ async def tool_analyse_mistakes(
     use_semantic: bool = False,
 ) -> dict[str, Any]:
     """Analyze recorded mistakes for a subject or concept."""
+    uid = get_active_user_id()
     if use_semantic:
-        return await analyze_mistakes_with_gemini(subject_id=subject_id, concept_id=concept_id)
+        return await analyze_mistakes_with_gemini(subject_id=subject_id, concept_id=concept_id, user_id=uid)
     rows = await db_fetch_all(
         """
         SELECT m.concept_id, c.name AS concept_name, m.mistake_category,
@@ -178,7 +185,7 @@ async def tool_analyse_mistakes(
         ORDER BY m.occurrence_count DESC, m.last_seen_at DESC
         LIMIT 10
         """,
-        (DEFAULT_USER_ID, subject_id),
+        (uid, subject_id),
     )
     if concept_id:
         rows = [r for r in rows if r["concept_id"] == concept_id]
@@ -194,8 +201,9 @@ async def tool_get_student_mastery(
     concept_id: Optional[str] = None,
 ) -> dict[str, Any]:
     """Retrieve persistent mastery estimates across concepts."""
-    where = ["m.user_id = ?"]
-    params: list[Any] = [DEFAULT_USER_ID]
+    uid = get_active_user_id()
+    where = ["s.user_id = ?"]
+    params: list[Any] = [uid, uid]
     if subject_id:
         where.append("c.subject_id = ?")
         params.append(subject_id)
@@ -220,10 +228,10 @@ async def tool_get_student_mastery(
         FROM concepts c
         JOIN subjects s ON s.id = c.subject_id
         LEFT JOIN student_mastery m ON m.concept_id = c.id AND m.user_id = ?
-        WHERE {' AND '.join(where[1:]) if len(where) > 1 else '1=1'}
+        WHERE {' AND '.join(where)}
         ORDER BY mastery_score ASC, c.name ASC
         """,
-        tuple([DEFAULT_USER_ID] + params[1:]),
+        tuple(params),
     )
     return {"concepts": rows, "count": len(rows)}
 
@@ -233,7 +241,7 @@ async def tool_identify_knowledge_gaps(
     subject_id: Optional[str] = None,
 ) -> dict[str, Any]:
     """Identify weak concepts, weak prerequisites, and under-assessed topics."""
-    gaps = await detect_knowledge_gaps(subject_id=subject_id)
+    gaps = await detect_knowledge_gaps(subject_id=subject_id, user_id=get_active_user_id())
     return {"gaps": gaps, "count": len(gaps)}
 
 
@@ -243,8 +251,12 @@ async def tool_get_prerequisites(
     subject_id: Optional[str] = None,
 ) -> dict[str, Any]:
     """Inspect prerequisite relationships for a concept or subject."""
+    uid = get_active_user_id()
     if concept_id:
-        concept = await db_fetch_one("SELECT id, name, subject_id FROM concepts WHERE id = ?", (concept_id,))
+        concept = await db_fetch_one(
+            "SELECT c.id, c.name, c.subject_id FROM concepts c JOIN subjects s ON s.id = c.subject_id WHERE c.id = ? AND s.user_id = ?",
+            (concept_id, uid),
+        )
         if not concept:
             raise NotFoundError(f"Concept '{concept_id}' not found")
         prereqs = await db_fetch_all(
@@ -258,12 +270,12 @@ async def tool_get_prerequisites(
             LEFT JOIN student_mastery m ON m.concept_id = pc.id AND m.user_id = ?
             WHERE cp.concept_id = ?
             """,
-            (DEFAULT_USER_ID, concept_id),
+            (uid, concept_id),
         )
         return {"concept": concept, "prerequisites": prereqs}
 
-    where = "WHERE c.subject_id = ?" if subject_id else ""
-    params: tuple[Any, ...] = (subject_id,) if subject_id else ()
+    where = "WHERE s.user_id = ? AND c.subject_id = ?" if subject_id else "WHERE s.user_id = ?"
+    params: tuple[Any, ...] = (uid, subject_id) if subject_id else (uid,)
     edges = await db_fetch_all(
         f"""
         SELECT cp.id, cp.concept_id, c.name AS concept_name,
@@ -271,6 +283,7 @@ async def tool_get_prerequisites(
         FROM concept_prerequisites cp
         JOIN concepts c ON c.id = cp.concept_id
         JOIN concepts pc ON pc.id = cp.prerequisite_concept_id
+        JOIN subjects s ON s.id = c.subject_id
         {where}
         """,
         params,
@@ -285,7 +298,7 @@ async def tool_recommend_learning_activity(
 ) -> dict[str, Any]:
     """Recommend next adaptive learning activities with explanations."""
     recs = await generate_learning_recommendations(
-        subject_id=subject_id, limit=min(10, max(1, int(limit))), persist=True
+        subject_id=subject_id, user_id=get_active_user_id(), limit=min(10, max(1, int(limit))), persist=True
     )
     return {"recommendations": recs, "count": len(recs)}
 
@@ -298,7 +311,11 @@ async def tool_update_learning_progress(
     practice_correct: Optional[bool] = None,
 ) -> dict[str, Any]:
     """Record completed study progress or mark a recommendation done."""
-    concept = await db_fetch_one("SELECT id, subject_id, name FROM concepts WHERE id = ?", (concept_id,))
+    uid = get_active_user_id()
+    concept = await db_fetch_one(
+        "SELECT c.id, c.subject_id, c.name FROM concepts c JOIN subjects s ON s.id = c.subject_id WHERE c.id = ? AND s.user_id = ?",
+        (concept_id, uid),
+    )
     if not concept:
         raise NotFoundError(f"Concept '{concept_id}' not found")
 
@@ -309,11 +326,12 @@ async def tool_update_learning_progress(
             concept_id=concept_id,
             subject_id=concept["subject_id"],
             is_correct=bool(practice_correct),
+            user_id=uid,
         )
     else:
         existing = await db_fetch_one(
             "SELECT id FROM student_mastery WHERE user_id = ? AND concept_id = ?",
-            (DEFAULT_USER_ID, concept_id),
+            (uid, concept_id),
         )
         if existing:
             await db_execute(
@@ -329,7 +347,7 @@ async def tool_update_learning_progress(
                     current_difficulty, repeated_mistakes_count, last_studied_at, updated_at
                 ) VALUES (?, ?, ?, ?, 0, 0, 0, 0.0, 0.0, 'not_started', 'easy', 0, ?, ?)
                 """,
-                (new_id("mst"), DEFAULT_USER_ID, concept_id, concept["subject_id"], now, now),
+                (new_id("mst"), uid, concept_id, concept["subject_id"], now, now),
             )
 
     if completed_recommendation_id:

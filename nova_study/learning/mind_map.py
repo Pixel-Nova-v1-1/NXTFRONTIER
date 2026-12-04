@@ -13,6 +13,7 @@ from nova_study.config import DEFAULT_USER_ID
 from nova_study.database.connection import db_execute, db_fetch_all, db_fetch_one, new_id, now_iso
 from nova_study.exceptions import NotFoundError
 from nova_study.ingestion.retriever import retrieve_relevant_chunks
+from services.progress import progress_broker
 
 BRANCH_COLORS = ("emerald", "indigo", "amber", "rose", "teal", "violet")
 
@@ -222,10 +223,57 @@ async def generate_mind_map(
     material_id: Optional[str] = None,
     focus_topic: Optional[str] = None,
     user_id: str = DEFAULT_USER_ID,
+    operation_id: Optional[str] = None,
 ) -> dict[str, Any]:
     """Generate and persist a NotebookLM-style interactive mind map grounded in study materials."""
-    subject = await db_fetch_one("SELECT id, name, description FROM subjects WHERE id = ?", (subject_id,))
+    def _emit(
+        *,
+        lifecycle: str,
+        mode: str,
+        percent: float,
+        stage: str,
+        stage_label: str,
+        description: Optional[str] = None,
+        stage_min: Optional[float] = None,
+        stage_max: Optional[float] = None,
+        error: Optional[str] = None,
+        result_id: Optional[str] = None,
+    ) -> None:
+        progress_broker.emit(
+            operation_id,
+            user_id=user_id,
+            operation_type="mind_map",
+            lifecycle=lifecycle,  # type: ignore[arg-type]
+            mode=mode,  # type: ignore[arg-type]
+            percent=percent,
+            stage=stage,
+            stage_label=stage_label,
+            description=description,
+            stage_min=stage_min,
+            stage_max=stage_max,
+            error=error,
+            result_id=result_id,
+        )
+
+    _emit(
+        lifecycle="preparing",
+        mode="determinate",
+        percent=12.0,
+        stage="retrieving",
+        stage_label="Gathering study excerpts & concepts",
+        description="Reading source materials and mastery state...",
+    )
+
+    subject = await db_fetch_one("SELECT id, name, description FROM subjects WHERE id = ? AND user_id = ?", (subject_id, user_id))
     if not subject:
+        _emit(
+            lifecycle="failed",
+            mode="determinate",
+            percent=12.0,
+            stage="failed",
+            stage_label="Subject not found",
+            error=f"Subject '{subject_id}' not found",
+        )
         raise NotFoundError(f"Subject '{subject_id}' not found")
 
     material = None
@@ -295,6 +343,17 @@ async def generate_mind_map(
             "Study Material Excerpts:\n" + ("\n\n---\n\n".join(excerpt_blocks) if excerpt_blocks else "No chunks uploaded yet.")
         )
 
+        _emit(
+            lifecycle="processing",
+            mode="stage_estimated",
+            percent=38.0,
+            stage="generating",
+            stage_label="Generating mind map branches",
+            description=f"Synthesizing hierarchy from {len(chunks)} excerpt(s) and {len(concepts)} concept(s)...",
+            stage_min=38.0,
+            stage_max=82.0,
+        )
+
         try:
             ai_resp = await model_router.route_request(
                 AIRequest(
@@ -325,6 +384,15 @@ async def generate_mind_map(
         )
         provider_used = "deterministic"
         model_used = "structural_extractor"
+
+    _emit(
+        lifecycle="finalizing",
+        mode="determinate",
+        percent=90.0,
+        stage="saving",
+        stage_label="Normalizing & saving mind map",
+        description="Building interactive branch layout...",
+    )
 
     root_node, node_count = _normalize_tree(
         raw_tree,
@@ -366,7 +434,17 @@ async def generate_mind_map(
         ),
     )
 
-    return await get_mind_map(map_id)
+    result = await get_mind_map(map_id, user_id=user_id)
+    _emit(
+        lifecycle="completed",
+        mode="determinate",
+        percent=100.0,
+        stage="completed",
+        stage_label="Mind map ready",
+        description=f"Mapped {node_count} node(s).",
+        result_id=map_id,
+    )
+    return result
 
 
 def _find_and_update_node(
@@ -407,10 +485,56 @@ async def expand_mind_map_node(
     mind_map_id: str,
     node_id: str,
     user_id: str = DEFAULT_USER_ID,
+    operation_id: Optional[str] = None,
 ) -> dict[str, Any]:
     """NotebookLM-style deep-dive: expand a selected mind map node with 2-4 grounded sub-branches."""
-    row = await db_fetch_one("SELECT * FROM mind_maps WHERE id = ?", (mind_map_id,))
+    def _emit_exp(
+        *,
+        lifecycle: str,
+        mode: str,
+        percent: float,
+        stage: str,
+        stage_label: str,
+        description: Optional[str] = None,
+        stage_min: Optional[float] = None,
+        stage_max: Optional[float] = None,
+        error: Optional[str] = None,
+    ) -> None:
+        progress_broker.emit(
+            operation_id,
+            user_id=user_id,
+            operation_type="mind_map_expand",
+            lifecycle=lifecycle,  # type: ignore[arg-type]
+            mode=mode,  # type: ignore[arg-type]
+            percent=percent,
+            stage=stage,
+            stage_label=stage_label,
+            description=description,
+            stage_min=stage_min,
+            stage_max=stage_max,
+            error=error,
+            result_id=mind_map_id,
+        )
+
+    _emit_exp(
+        lifecycle="preparing",
+        mode="determinate",
+        percent=18.0,
+        stage="retrieving",
+        stage_label="Retrieving deeper study excerpts",
+        description="Searching materials related to selected branch...",
+    )
+
+    row = await db_fetch_one("SELECT * FROM mind_maps WHERE id = ? AND user_id = ?", (mind_map_id, user_id))
     if not row:
+        _emit_exp(
+            lifecycle="failed",
+            mode="determinate",
+            percent=18.0,
+            stage="failed",
+            stage_label="Mind map not found",
+            error=f"Mind map '{mind_map_id}' not found",
+        )
         raise NotFoundError(f"Mind map '{mind_map_id}' not found")
 
     root = json.loads(row["root_node_json"])
@@ -439,6 +563,16 @@ async def expand_mind_map_node(
             f"Existing sub-nodes (do not repeat): {existing_names}\n\n"
             f"Retrieved Excerpts:\n{context}\n\n"
             'Return valid JSON ONLY: {"children": [{"label": "2-5 word subtopic", "summary": "1-2 sentence grounded note", "citations": ["Title (p. N)"], "children": []}]}'
+        )
+        _emit_exp(
+            lifecycle="processing",
+            mode="stage_estimated",
+            percent=42.0,
+            stage="expanding",
+            stage_label=f"Expanding '{target.get('label', 'topic')}'",
+            description="Generating 2-4 grounded sub-branches...",
+            stage_min=42.0,
+            stage_max=84.0,
         )
         try:
             ai_resp = await model_router.route_request(
@@ -491,11 +625,27 @@ async def expand_mind_map_node(
 
     _find_and_update_node(root, node_id, norm_children)
     new_count = _count_nodes(root)
-    await db_execute(
-        "UPDATE mind_maps SET root_node_json = ?, node_count = ?, updated_at = ? WHERE id = ?",
-        (json.dumps(root), new_count, now_iso(), mind_map_id),
+    _emit_exp(
+        lifecycle="finalizing",
+        mode="determinate",
+        percent=92.0,
+        stage="saving",
+        stage_label="Saving expanded sub-branches",
     )
-    return await get_mind_map(mind_map_id)
+    await db_execute(
+        "UPDATE mind_maps SET root_node_json = ?, node_count = ?, updated_at = ? WHERE id = ? AND user_id = ?",
+        (json.dumps(root), new_count, now_iso(), mind_map_id, user_id),
+    )
+    updated = await get_mind_map(mind_map_id, user_id=user_id)
+    _emit_exp(
+        lifecycle="completed",
+        mode="determinate",
+        percent=100.0,
+        stage="completed",
+        stage_label="Branch expanded",
+        description=f"Added {len(norm_children)} sub-branch(es).",
+    )
+    return updated
 
 
 async def list_mind_maps(
@@ -531,17 +681,29 @@ async def list_mind_maps(
     return rows
 
 
-async def get_mind_map(mind_map_id: str) -> dict[str, Any]:
-    row = await db_fetch_one(
-        """
-        SELECT mm.*, s.name AS subject_name, m.title AS material_title
-        FROM mind_maps mm
-        JOIN subjects s ON s.id = mm.subject_id
-        LEFT JOIN study_materials m ON m.id = mm.material_id
-        WHERE mm.id = ?
-        """,
-        (mind_map_id,),
-    )
+async def get_mind_map(mind_map_id: str, *, user_id: Optional[str] = None) -> dict[str, Any]:
+    if user_id:
+        row = await db_fetch_one(
+            """
+            SELECT mm.*, s.name AS subject_name, m.title AS material_title
+            FROM mind_maps mm
+            JOIN subjects s ON s.id = mm.subject_id
+            LEFT JOIN study_materials m ON m.id = mm.material_id
+            WHERE mm.id = ? AND mm.user_id = ?
+            """,
+            (mind_map_id, user_id),
+        )
+    else:
+        row = await db_fetch_one(
+            """
+            SELECT mm.*, s.name AS subject_name, m.title AS material_title
+            FROM mind_maps mm
+            JOIN subjects s ON s.id = mm.subject_id
+            LEFT JOIN study_materials m ON m.id = mm.material_id
+            WHERE mm.id = ?
+            """,
+            (mind_map_id,),
+        )
     if not row:
         raise NotFoundError(f"Mind map '{mind_map_id}' not found")
     root_node = json.loads(row.pop("root_node_json"))
@@ -551,8 +713,14 @@ async def get_mind_map(mind_map_id: str) -> dict[str, Any]:
     }
 
 
-async def delete_mind_map(mind_map_id: str) -> dict[str, Any]:
-    row = await db_fetch_one("SELECT id FROM mind_maps WHERE id = ?", (mind_map_id,))
+async def delete_mind_map(mind_map_id: str, *, user_id: Optional[str] = None) -> dict[str, Any]:
+    if user_id:
+        row = await db_fetch_one(
+            "SELECT id FROM mind_maps WHERE id = ? AND user_id = ?",
+            (mind_map_id, user_id),
+        )
+    else:
+        row = await db_fetch_one("SELECT id FROM mind_maps WHERE id = ?", (mind_map_id,))
     if not row:
         raise NotFoundError(f"Mind map '{mind_map_id}' not found")
     await db_execute("DELETE FROM mind_maps WHERE id = ?", (mind_map_id,))

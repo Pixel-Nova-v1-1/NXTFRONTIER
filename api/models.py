@@ -38,6 +38,7 @@ class TutorMessageRequest(BaseModel):
     material_id: Optional[str] = None
     session_id: Optional[str] = None
     explanation_depth: Literal["simple", "standard", "detailed"] = "standard"
+    operation_id: Optional[str] = Field(default=None, max_length=80)
 
 
 class QuizGenerateRequest(BaseModel):
@@ -50,6 +51,7 @@ class QuizGenerateRequest(BaseModel):
     question_types: List[Literal["mcq", "true_false", "short_answer"]] = Field(
         default=["mcq", "true_false"]
     )
+    operation_id: Optional[str] = Field(default=None, max_length=80)
 
 
 class AnswerSubmissionItem(BaseModel):
@@ -60,6 +62,7 @@ class AnswerSubmissionItem(BaseModel):
 class QuizSubmitRequest(BaseModel):
     answers: List[AnswerSubmissionItem]
     time_taken_seconds: int = Field(default=0, ge=0)
+    operation_id: Optional[str] = Field(default=None, max_length=80)
 
 
 class SettingsUpdateRequest(BaseModel):
@@ -81,7 +84,9 @@ class MindMapGenerateRequest(BaseModel):
     subject_id: str
     material_id: Optional[str] = None
     focus_topic: Optional[str] = Field(default=None, max_length=200)
+    operation_id: Optional[str] = Field(default=None, max_length=80)
 
 
 class MindMapExpandNodeRequest(BaseModel):
     node_id: str = Field(..., min_length=1, max_length=80)
+    operation_id: Optional[str] = Field(default=None, max_length=80)

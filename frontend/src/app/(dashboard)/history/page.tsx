@@ -13,7 +13,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from '@/components/ui/select'
-import { LoadingSpinner } from '@/components/common/LoadingSpinner'
+import { LoadingState } from '@/components/common/LoadingState'
 
 export default function LearningHistoryPage() {
   const { data: subjects } = useSubjects()
@@ -44,9 +44,10 @@ export default function LearningHistoryPage() {
       />
 
       {isLoading || !data ? (
-        <div className="py-16 flex justify-center">
-          <LoadingSpinner />
-        </div>
+        <LoadingState
+          label="Loading learning history..."
+          description="Fetching quiz score progression and study session logs."
+        />
       ) : (
         <>
           {/* Progress Timeline Chart */}

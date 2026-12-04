@@ -80,7 +80,7 @@ export function useMaterial(id: string | null) {
 export function useUploadMaterial() {
   const qc = useQueryClient()
   return useMutation({
-    mutationFn: novaApi.uploadMaterial,
+    mutationFn: (formData: FormData) => novaApi.uploadMaterial(formData),
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: ['materials'] })
       qc.invalidateQueries({ queryKey: QUERY_KEYS.subjects })

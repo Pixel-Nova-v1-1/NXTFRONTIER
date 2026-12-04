@@ -19,12 +19,13 @@ from loguru import logger
 from pydantic import BaseModel
 
 from api.middleware import get_max_upload_size_bytes
-from nova_study.config import DEFAULT_USER_ID, UPLOADS_FOLDER
+from nova_study.config import UPLOADS_FOLDER
 from nova_study.database.connection import (
     db_connection,
     db_execute,
     db_fetch_all,
     db_fetch_one,
+    get_active_user_id,
     new_id,
     now_iso,
 )
@@ -36,6 +37,7 @@ from nova_study.exceptions import (
 )
 from nova_study.ingestion.service import extract_and_index_material
 from nova_study.utils.encryption import get_secret_from_env
+from services.progress import progress_broker
 
 router = APIRouter(prefix="/classroom", tags=["google-classroom"])
 
@@ -60,6 +62,7 @@ class ImportCourseworkRequest(BaseModel):
     course_id: str
     coursework_id: str
     subject_id: str
+    operation_id: str | None = None
 
 
 def _client_id() -> str | None:
@@ -677,11 +680,56 @@ async def import_coursework(
     payload: ImportCourseworkRequest,
     background_tasks: BackgroundTasks,
 ):
+    uid = get_active_user_id()
+
+    def _emit_import(
+        *,
+        lifecycle: str,
+        mode: str = "determinate",
+        percent: float,
+        stage: str,
+        stage_label: str,
+        description: str | None = None,
+        stage_min: float | None = None,
+        stage_max: float | None = None,
+        error: str | None = None,
+    ) -> None:
+        progress_broker.emit(
+            payload.operation_id,
+            user_id=uid,
+            operation_type="classroom_import",
+            lifecycle=lifecycle,  # type: ignore[arg-type]
+            mode=mode,  # type: ignore[arg-type]
+            percent=percent,
+            stage=stage,
+            stage_label=stage_label,
+            description=description,
+            stage_min=stage_min,
+            stage_max=stage_max,
+            error=error,
+            result_id=payload.coursework_id,
+        )
+
+    _emit_import(
+        lifecycle="preparing",
+        percent=10.0,
+        stage="connecting",
+        stage_label="Checking Google Classroom item",
+        description="Verifying subject and checking for prior imports...",
+    )
+
     subject = await db_fetch_one(
         "SELECT id FROM subjects WHERE id = ? AND user_id = ?",
-        (payload.subject_id, DEFAULT_USER_ID),
+        (payload.subject_id, uid),
     )
     if not subject:
+        _emit_import(
+            lifecycle="failed",
+            percent=10.0,
+            stage="failed",
+            stage_label="Subject not found",
+            error=f"Subject '{payload.subject_id}' not found",
+        )
         raise NotFoundError(f"Subject '{payload.subject_id}' not found")
 
     existing = await db_fetch_one(
@@ -706,11 +754,29 @@ async def import_coursework(
             """,
             (payload.coursework_id, payload.subject_id),
         )
+        _emit_import(
+            lifecycle="completed",
+            percent=100.0,
+            stage="completed",
+            stage_label="Already imported",
+            description="Coursework and attachments were already linked to this subject.",
+        )
         return {
             "already_imported": True,
             "imported_materials": [existing, *attachments],
             "imported_attachment_count": len(attachments),
         }
+
+    _emit_import(
+        lifecycle="processing",
+        mode="stage_estimated",
+        percent=22.0,
+        stage="fetching_coursework",
+        stage_label="Fetching coursework metadata from Classroom",
+        description="Retrieving assignment instructions and attachment list...",
+        stage_min=22.0,
+        stage_max=40.0,
+    )
 
     course_id = quote(payload.course_id, safe="")
     coursework_id = quote(payload.coursework_id, safe="")
@@ -721,11 +787,28 @@ async def import_coursework(
     uploads_root = Path(UPLOADS_FOLDER).resolve()
     now = now_iso()
     assignment_title = str(coursework.get("title") or "Google Classroom coursework").strip()
+    drive_ids = _coursework_drive_file_ids(coursework)
     drive_attachments = []
-    for drive_file_id in _coursework_drive_file_ids(coursework):
+    for idx, drive_file_id in enumerate(drive_ids, start=1):
+        dl_pct = 42.0 + ((idx - 1) / max(1, len(drive_ids))) * 32.0
+        _emit_import(
+            lifecycle="processing",
+            percent=round(dl_pct, 1),
+            stage="downloading_attachments",
+            stage_label=f"Downloading attachment {idx} of {len(drive_ids)}",
+            description="Saving Google Drive file for study indexing...",
+        )
         attachment = await _download_drive_attachment(drive_file_id)
         if attachment:
             drive_attachments.append(attachment)
+
+    _emit_import(
+        lifecycle="finalizing",
+        percent=82.0,
+        stage="saving_materials",
+        stage_label="Saving imported materials & queueing indexing",
+        description=f"Preparing {1 + len(drive_attachments)} item(s)...",
+    )
 
     content_items: list[dict[str, Any]] = [
         {
@@ -821,6 +904,13 @@ async def import_coursework(
             auto_embed=True,
             extraction_mode="auto",
         )
+    _emit_import(
+        lifecycle="completed",
+        percent=100.0,
+        stage="completed",
+        stage_label="Import complete",
+        description=f"Imported {len(imported_materials)} item(s). Background indexing started.",
+    )
     return {
         "already_imported": False,
         "imported_materials": [

@@ -17,12 +17,12 @@ from nova_study.ai.prompt_registry import (
 from nova_study.ai.response_validator import validate_quiz_payload, validate_short_answer_eval
 from nova_study.ai.security import redact_secrets
 from nova_study.ai.task_classifier import classify_short_answer_complexity
-from nova_study.config import DEFAULT_USER_ID
 from nova_study.database.connection import (
     db_execute,
     db_executemany,
     db_fetch_all,
     db_fetch_one,
+    get_active_user_id,
     new_id,
     now_iso,
 )
@@ -30,6 +30,7 @@ from nova_study.exceptions import InvalidInputError, NotFoundError
 from nova_study.ingestion.retriever import retrieve_relevant_chunks
 from nova_study.learning.mastery import record_concept_attempt
 from nova_study.learning.recommender import generate_learning_recommendations
+from services.progress import progress_broker
 
 
 def _question_hash(prompt: str) -> str:
@@ -65,10 +66,60 @@ async def generate_adaptive_quiz(
     difficulty: str = "medium",
     num_questions: int = 5,
     question_types: Optional[list[str]] = None,
+    user_id: Optional[str] = None,
+    operation_id: Optional[str] = None,
 ) -> dict[str, Any]:
     """Generate a batched quiz grounded in uploaded study materials."""
+    uid = user_id or get_active_user_id()
+
+    def _emit_quiz(
+        *,
+        lifecycle: str,
+        mode: str,
+        percent: float,
+        stage: str,
+        stage_label: str,
+        description: Optional[str] = None,
+        stage_min: Optional[float] = None,
+        stage_max: Optional[float] = None,
+        error: Optional[str] = None,
+        result_id: Optional[str] = None,
+    ) -> None:
+        progress_broker.emit(
+            operation_id,
+            user_id=uid,
+            operation_type="quiz_generation",
+            lifecycle=lifecycle,  # type: ignore[arg-type]
+            mode=mode,  # type: ignore[arg-type]
+            percent=percent,
+            stage=stage,
+            stage_label=stage_label,
+            description=description,
+            stage_min=stage_min,
+            stage_max=stage_max,
+            error=error,
+            result_id=result_id,
+        )
+
+    _emit_quiz(
+        lifecycle="preparing",
+        mode="determinate",
+        percent=12.0,
+        stage="analyzing",
+        stage_label="Analyzing study materials",
+        description="Retrieving relevant source sections and past question history...",
+    )
+
     subject = await db_fetch_one("SELECT * FROM subjects WHERE id = ?", (subject_id,))
     if not subject:
+        _emit_quiz(
+            lifecycle="failed",
+            mode="determinate",
+            percent=12.0,
+            stage="failed",
+            stage_label="Quiz generation failed",
+            error=f"Subject '{subject_id}' not found",
+        )
         raise NotFoundError(f"Subject '{subject_id}' not found")
 
     if difficulty not in ("easy", "medium", "hard"):
@@ -94,9 +145,25 @@ async def generate_adaptive_quiz(
         limit=5,
     )
     if not chunks:
-        raise InvalidInputError(
-            "No indexed study material chunks found for this subject/material. Upload and process a study document first."
+        msg = "No indexed study material chunks found for this subject/material. Upload and process a study document first."
+        _emit_quiz(
+            lifecycle="failed",
+            mode="determinate",
+            percent=22.0,
+            stage="failed",
+            stage_label="No study material indexed",
+            error=msg,
         )
+        raise InvalidInputError(msg)
+
+    _emit_quiz(
+        lifecycle="processing",
+        mode="determinate",
+        percent=28.0,
+        stage="selecting_concepts",
+        stage_label="Selecting concepts & avoiding duplicates",
+        description=f"Grounded in {len(chunks)} retrieved passage(s).",
+    )
 
     existing_qs = await db_fetch_all(
         """
@@ -126,18 +193,49 @@ async def generate_adaptive_quiz(
         context_block=context_block,
     )
 
-    ai_resp = await model_router.route_request(
-        AIRequest(
-            task=TaskType.QUIZ_GENERATION,
-            prompt=prompt,
-            system_instruction=QUIZ_SYSTEM_PROMPT,
-            temperature=0.25,
-            max_output_tokens=2600,
-            expect_json=True,
-            complexity=ComplexityTier.STANDARD,
-        )
+    _emit_quiz(
+        lifecycle="processing",
+        mode="stage_estimated",
+        percent=35.0,
+        stage="generating_questions",
+        stage_label=f"Generating {num_questions} {difficulty} questions",
+        description="Drafting grounded questions and answer explanations...",
+        stage_min=35.0,
+        stage_max=82.0,
     )
-    validated_quiz = validate_quiz_payload(ai_resp.parsed_json)
+
+    try:
+        ai_resp = await model_router.route_request(
+            AIRequest(
+                task=TaskType.QUIZ_GENERATION,
+                prompt=prompt,
+                system_instruction=QUIZ_SYSTEM_PROMPT,
+                temperature=0.25,
+                max_output_tokens=2600,
+                expect_json=True,
+                complexity=ComplexityTier.STANDARD,
+            )
+        )
+        _emit_quiz(
+            lifecycle="processing",
+            mode="determinate",
+            percent=86.0,
+            stage="validating",
+            stage_label="Validating question format & uniqueness",
+            description="Checking schema, citations, and duplicate questions...",
+        )
+        validated_quiz = validate_quiz_payload(ai_resp.parsed_json)
+    except Exception as exc:
+        _emit_quiz(
+            lifecycle="failed",
+            mode="stage_estimated",
+            percent=82.0,
+            stage="failed",
+            stage_label="Quiz generation failed",
+            error=redact_secrets(exc),
+        )
+        raise
+
     raw_questions = [q.model_dump() for q in validated_quiz.questions]
 
     quiz_id = new_id("quiz")
@@ -217,9 +315,25 @@ async def generate_adaptive_quiz(
         )
 
     if not deduped_rows:
-        raise InvalidInputError(
-            "All generated questions were duplicates of existing questions. Try another topic or material."
+        msg = "All generated questions were duplicates of existing questions. Try another topic or material."
+        _emit_quiz(
+            lifecycle="failed",
+            mode="determinate",
+            percent=88.0,
+            stage="failed",
+            stage_label="Duplicate questions filtered",
+            error=msg,
         )
+        raise InvalidInputError(msg)
+
+    _emit_quiz(
+        lifecycle="finalizing",
+        mode="determinate",
+        percent=94.0,
+        stage="saving",
+        stage_label="Saving quiz to database",
+        description=f"Storing {len(deduped_rows)} validated question(s)...",
+    )
 
     await db_execute(
         """
@@ -249,6 +363,16 @@ async def generate_adaptive_quiz(
         ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
         """,
         deduped_rows,
+    )
+
+    _emit_quiz(
+        lifecycle="completed",
+        mode="determinate",
+        percent=100.0,
+        stage="completed",
+        stage_label="Quiz ready",
+        description=f"Generated {len(deduped_rows)} questions.",
+        result_id=quiz_id,
     )
 
     return {
@@ -333,11 +457,63 @@ async def submit_quiz_attempt(
     quiz_id: str,
     answers: list[dict[str, str]],
     time_taken_seconds: int = 0,
-    user_id: str = DEFAULT_USER_ID,
+    user_id: Optional[str] = None,
+    operation_id: Optional[str] = None,
 ) -> dict[str, Any]:
     """Score submitted answers, save attempt, update mastery & mistakes, and refresh recommendations."""
-    quiz = await db_fetch_one("SELECT * FROM quizzes WHERE id = ?", (quiz_id,))
+    user_id = user_id or get_active_user_id()
+
+    def _emit_eval(
+        *,
+        lifecycle: str,
+        mode: str,
+        percent: float,
+        stage: str,
+        stage_label: str,
+        description: Optional[str] = None,
+        stage_min: Optional[float] = None,
+        stage_max: Optional[float] = None,
+        error: Optional[str] = None,
+        result_id: Optional[str] = None,
+    ) -> None:
+        progress_broker.emit(
+            operation_id,
+            user_id=user_id,
+            operation_type="answer_evaluation",
+            lifecycle=lifecycle,  # type: ignore[arg-type]
+            mode=mode,  # type: ignore[arg-type]
+            percent=percent,
+            stage=stage,
+            stage_label=stage_label,
+            description=description,
+            stage_min=stage_min,
+            stage_max=stage_max,
+            error=error,
+            result_id=result_id,
+        )
+
+    _emit_eval(
+        lifecycle="preparing",
+        mode="determinate",
+        percent=8.0,
+        stage="submitting",
+        stage_label="Submitting answers",
+        description="Loading quiz questions and answer rubric...",
+    )
+
+    quiz = await db_fetch_one(
+        "SELECT q.* FROM quizzes q JOIN subjects s ON s.id = q.subject_id WHERE q.id = ? AND s.user_id = ?",
+        (quiz_id, user_id),
+    )
     if not quiz:
+        _emit_eval(
+            lifecycle="failed",
+            mode="determinate",
+            percent=8.0,
+            stage="failed",
+            stage_label="Quiz not found",
+            error=f"Quiz '{quiz_id}' not found",
+        )
         raise NotFoundError(f"Quiz '{quiz_id}' not found")
 
     questions = await db_fetch_all(
@@ -357,10 +533,26 @@ async def submit_quiz_attempt(
     answer_rows: list[tuple[Any, ...]] = []
     detailed_results: list[dict[str, Any]] = []
 
-    for q in questions:
+    for idx, q in enumerate(questions, start=1):
         qid = q["id"]
         qtype = q["question_type"]
         stu_ans = str(answer_map.get(qid, "") or "")
+
+        eval_pct = 15.0 + ((idx - 1) / max(1, total_q)) * 60.0
+        _emit_eval(
+            lifecycle="processing",
+            mode="stage_estimated" if qtype == "short_answer" else "determinate",
+            percent=round(eval_pct, 1),
+            stage="evaluating_answers",
+            stage_label=f"Evaluating question {idx} of {total_q}",
+            description=(
+                "Grading short-answer response with AI rubric..."
+                if qtype == "short_answer"
+                else "Checking objective answer..."
+            ),
+            stage_min=round(eval_pct, 1) if qtype == "short_answer" else None,
+            stage_max=round(15.0 + (idx / max(1, total_q)) * 60.0, 1) if qtype == "short_answer" else None,
+        )
 
         if qtype in ("mcq", "true_false"):
             is_correct, score = _score_objective_answer(qtype, stu_ans, q["correct_answer"])
@@ -469,6 +661,15 @@ async def submit_quiz_attempt(
 
     score_percent = round((total_points / max(1, total_q)) * 100.0, 1)
 
+    _emit_eval(
+        lifecycle="processing",
+        mode="determinate",
+        percent=82.0,
+        stage="updating_mastery",
+        stage_label="Recording score & updating mastery profile",
+        description=f"Scored {correct_count}/{total_q} ({score_percent}%).",
+    )
+
     await db_execute(
         """
         INSERT INTO assessment_attempts (
@@ -500,9 +701,28 @@ async def submit_quiz_attempt(
         answer_rows,
     )
 
+    _emit_eval(
+        lifecycle="finalizing",
+        mode="determinate",
+        percent=92.0,
+        stage="refreshing_recommendations",
+        stage_label="Updating learning recommendations",
+        description="Refreshing your adaptive study path based on attempt results...",
+    )
+
     # Refresh adaptive recommendations for this subject after the new evidence
     await generate_learning_recommendations(
         subject_id=quiz["subject_id"], user_id=user_id, persist=True
+    )
+
+    _emit_eval(
+        lifecycle="completed",
+        mode="determinate",
+        percent=100.0,
+        stage="completed",
+        stage_label="Evaluation complete",
+        description=f"Final score: {score_percent}%",
+        result_id=attempt_id,
     )
 
     return {

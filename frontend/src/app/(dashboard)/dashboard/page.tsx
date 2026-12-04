@@ -18,15 +18,18 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/com
 import { Button } from '@/components/ui/button'
 import { Progress } from '@/components/ui/progress'
 import { Badge } from '@/components/ui/badge'
-import { LoadingSpinner } from '@/components/common/LoadingSpinner'
+import { LoadingState } from '@/components/common/LoadingState'
 
 export default function DashboardPage() {
   const { data, isLoading, error } = useDashboard()
 
   if (isLoading) {
     return (
-      <div className="flex h-full items-center justify-center p-8">
-        <LoadingSpinner />
+      <div className="p-6 max-w-4xl mx-auto">
+        <LoadingState
+          label="Loading your study dashboard..."
+          description="Fetching mastery stats, subjects, and recent assessments."
+        />
       </div>
     )
   }

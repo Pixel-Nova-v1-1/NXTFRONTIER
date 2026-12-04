@@ -7,8 +7,12 @@ from fastapi import APIRouter, Query
 
 from api.models import TutorMessageRequest
 from nova_study.ai.orchestrator import orchestrator
-from nova_study.config import DEFAULT_USER_ID
-from nova_study.database.connection import db_execute, db_fetch_all, db_fetch_one
+from nova_study.database.connection import (
+    db_execute,
+    db_fetch_all,
+    db_fetch_one,
+    get_active_user_id,
+)
 from nova_study.exceptions import NotFoundError
 
 router = APIRouter(tags=["tutor"])
@@ -23,15 +27,17 @@ async def send_tutor_message(payload: TutorMessageRequest):
         material_id=payload.material_id,
         session_id=payload.session_id,
         explanation_depth=payload.explanation_depth,
-        user_id=DEFAULT_USER_ID,
+        user_id=get_active_user_id(),
+        operation_id=payload.operation_id,
     )
 
 
 @router.get("/tutor/sessions")
 async def list_tutor_sessions(subject_id: Optional[str] = Query(None)):
     """List saved AI Tutor learning sessions."""
+    uid = get_active_user_id()
     where = "WHERE ls.user_id = ?"
-    params: list[str] = [DEFAULT_USER_ID]
+    params: list[str] = [uid]
     if subject_id:
         where += " AND ls.subject_id = ?"
         params.append(subject_id)
@@ -74,14 +80,15 @@ async def list_tutor_sessions(subject_id: Optional[str] = Query(None)):
 @router.get("/tutor/sessions/{session_id}")
 async def get_tutor_session(session_id: str):
     """Fetch a single AI Tutor session with full message history and citations."""
+    uid = get_active_user_id()
     row = await db_fetch_one(
         """
         SELECT ls.*, s.name AS subject_name
         FROM learning_sessions ls
         LEFT JOIN subjects s ON s.id = ls.subject_id
-        WHERE ls.id = ?
+        WHERE ls.id = ? AND ls.user_id = ?
         """,
-        (session_id,),
+        (session_id, uid),
     )
     if not row:
         raise NotFoundError(f"Tutor session '{session_id}' not found")
@@ -104,8 +111,12 @@ async def get_tutor_session(session_id: str):
 
 @router.delete("/tutor/sessions/{session_id}")
 async def delete_tutor_session(session_id: str):
-    existing = await db_fetch_one("SELECT id FROM learning_sessions WHERE id = ?", (session_id,))
+    uid = get_active_user_id()
+    existing = await db_fetch_one(
+        "SELECT id FROM learning_sessions WHERE id = ? AND user_id = ?",
+        (session_id, uid),
+    )
     if not existing:
         raise NotFoundError(f"Tutor session '{session_id}' not found")
-    await db_execute("DELETE FROM learning_sessions WHERE id = ?", (session_id,))
+    await db_execute("DELETE FROM learning_sessions WHERE id = ? AND user_id = ?", (session_id, uid))
     return {"deleted": True, "id": session_id}

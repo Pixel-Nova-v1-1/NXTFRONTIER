@@ -2,8 +2,7 @@
 
 from fastapi import APIRouter
 
-from nova_study.config import DEFAULT_USER_ID
-from nova_study.database.connection import db_fetch_all, db_fetch_one
+from nova_study.database.connection import db_fetch_all, db_fetch_one, get_active_user_id
 from nova_study.learning.gap_detector import detect_knowledge_gaps
 from nova_study.learning.recommender import generate_learning_recommendations
 
@@ -13,7 +12,8 @@ router = APIRouter(tags=["dashboard"])
 @router.get("/dashboard")
 async def get_dashboard():
     """Return real aggregated student learning progress, subjects, weak concepts, and recommendations."""
-    user = await db_fetch_one("SELECT * FROM users WHERE id = ?", (DEFAULT_USER_ID,))
+    uid = get_active_user_id()
+    user = await db_fetch_one("SELECT * FROM users WHERE id = ?", (uid,))
     subjects = await db_fetch_all(
         """
         SELECT
@@ -28,7 +28,7 @@ async def get_dashboard():
         WHERE s.user_id = ?
         ORDER BY s.updated_at DESC
         """,
-        (DEFAULT_USER_ID, DEFAULT_USER_ID),
+        (uid, uid),
     )
 
     mastery_stats = await db_fetch_one(
@@ -42,7 +42,7 @@ async def get_dashboard():
         FROM student_mastery
         WHERE user_id = ?
         """,
-        (DEFAULT_USER_ID,),
+        (uid,),
     )
 
     attempt_stats = await db_fetch_one(
@@ -53,7 +53,7 @@ async def get_dashboard():
         FROM assessment_attempts
         WHERE user_id = ?
         """,
-        (DEFAULT_USER_ID,),
+        (uid,),
     )
 
     recent_attempts = await db_fetch_all(
@@ -67,7 +67,7 @@ async def get_dashboard():
         ORDER BY a.completed_at DESC
         LIMIT 6
         """,
-        (DEFAULT_USER_ID,),
+        (uid,),
     )
 
     recent_sessions = await db_fetch_all(
@@ -79,10 +79,10 @@ async def get_dashboard():
         ORDER BY ls.updated_at DESC
         LIMIT 5
         """,
-        (DEFAULT_USER_ID,),
+        (uid,),
     )
 
-    gaps = await detect_knowledge_gaps(user_id=DEFAULT_USER_ID)
+    gaps = await detect_knowledge_gaps(user_id=uid)
     weak_concepts = [g for g in gaps if g["mastery_level"] in ("weak", "not_started")][:5]
 
     recs = await db_fetch_all(
@@ -95,10 +95,10 @@ async def get_dashboard():
         ORDER BY r.priority_score DESC, r.created_at DESC
         LIMIT 5
         """,
-        (DEFAULT_USER_ID,),
+        (uid,),
     )
     if not recs and subjects:
-        recs = await generate_learning_recommendations(user_id=DEFAULT_USER_ID, limit=5, persist=True)
+        recs = await generate_learning_recommendations(user_id=uid, limit=5, persist=True)
 
     return {
         "student": {

@@ -2,6 +2,11 @@ export interface BackendConfigResponse {
   appName?: string
   version: string
   dbStatus?: 'online' | 'offline'
+  dbBackend?: 'supabase_postgres' | 'sqlite'
+  supabaseConfigured?: boolean
+  supabaseAuthEnabled?: boolean
+  supabaseUrl?: string | null
+  supabaseAnonKey?: string | null
   geminiConfigured?: boolean
   geminiModel?: string
   geminiEmbeddingModel?: string
@@ -12,6 +17,10 @@ export interface AppConfig {
   version: string
   buildTime: string
   dbStatus?: 'online' | 'offline'
+  supabaseConfigured?: boolean
+  supabaseAuthEnabled?: boolean
+  supabaseUrl?: string | null
+  supabaseAnonKey?: string | null
   geminiConfigured?: boolean
   geminiModel?: string
 }

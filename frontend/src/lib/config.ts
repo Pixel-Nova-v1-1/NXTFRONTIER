@@ -50,6 +50,10 @@ async function fetchConfig(): Promise<AppConfig> {
     version: data.version || '1.0.0',
     buildTime: BUILD_TIME,
     dbStatus: data.dbStatus,
+    supabaseConfigured: data.supabaseConfigured,
+    supabaseAuthEnabled: data.supabaseAuthEnabled,
+    supabaseUrl: data.supabaseUrl,
+    supabaseAnonKey: data.supabaseAnonKey,
     geminiConfigured: data.geminiConfigured,
     geminiModel: data.geminiModel,
   }

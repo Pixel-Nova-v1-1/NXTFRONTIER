@@ -21,6 +21,11 @@ import { PageHeader } from '@/components/common/PageHeader'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { Button } from '@/components/ui/button'
 import { Textarea } from '@/components/ui/textarea'
+import { ProcessingStatus } from '@/components/common/ProcessingStatus'
+import { progressManager } from '@/services/progress/progressManager'
+import { runTrackedOperation } from '@/services/progress/runTrackedOperation'
+import { useOperationProgress } from '@/services/progress/useOperationProgress'
+import { createOperationId, isTerminalLifecycle } from '@/services/progress/progressTypes'
 import { Badge } from '@/components/ui/badge'
 import {
   Select,
@@ -45,6 +50,9 @@ export default function TutorPage() {
   const [messages, setMessages] = useState<TutorMessage[]>([])
   const [input, setInput] = useState('')
   const [sending, setSending] = useState(false)
+  const [tutorOpId, setTutorOpId] = useState<string | null>(null)
+  const [lastPrompt, setLastPrompt] = useState<string>('')
+  const tutorOp = useOperationProgress(tutorOpId)
 
   const { data: sessions } = useQuery({
     queryKey: QUERY_KEYS.tutorSessions(activeSubjectId),
@@ -83,6 +91,7 @@ export default function TutorPage() {
     const content = (textOverride ?? input).trim()
     if (!content || sending) return
 
+    setLastPrompt(content)
     const userMsg: TutorMessage = {
       role: 'user',
       content,
@@ -92,14 +101,35 @@ export default function TutorPage() {
     if (!textOverride) setInput('')
     setSending(true)
 
+    const opId = createOperationId('tutor')
+    setTutorOpId(opId)
+
     try {
-      const res = await novaApi.sendTutorMessage({
-        message: content,
-        subject_id: activeSubjectId || null,
-        material_id: materialId === 'all' ? null : materialId,
-        session_id: sessionId,
-        explanation_depth: depth,
-      })
+      const res = await runTrackedOperation(
+        {
+          operationId: opId,
+          operationType: 'tutor',
+          title: 'Nova Study AI Tutor',
+          stageLabel: 'Retrieving study material',
+        },
+        ({ operationId, signal }) =>
+          novaApi.sendTutorMessage(
+            {
+              message: content,
+              subject_id: activeSubjectId || null,
+              material_id: materialId === 'all' ? null : materialId,
+              session_id: sessionId,
+              explanation_depth: depth,
+              operation_id: operationId,
+            },
+            { signal },
+          ),
+        {
+          stageLabel: 'Response ready',
+          description: 'Grounded explanation added to conversation.',
+          getResultId: (r) => r.session_id,
+        },
+      )
       setSessionId(res.session_id)
       setMessages((prev) => [
         ...prev,
@@ -116,7 +146,9 @@ export default function TutorPage() {
       qc.invalidateQueries({ queryKey: ['tutor-sessions'] })
       qc.invalidateQueries({ queryKey: QUERY_KEYS.dashboard })
     } catch (err) {
-      toast.error(formatApiError(err))
+      if (!formatApiError(err).toLowerCase().includes('cancel')) {
+        toast.error(formatApiError(err))
+      }
     } finally {
       setSending(false)
     }
@@ -362,10 +394,22 @@ export default function TutorPage() {
                   </div>
                 ))
               )}
-              {sending && (
-                <div className="text-xs text-muted-foreground italic">
-                  Nova Study Tutor is retrieving your study materials and preparing an explanation...
-                </div>
+              {tutorOp && (sending || tutorOp.lifecycle === 'failed') && (
+                <ProcessingStatus
+                  state={tutorOp}
+                  compact
+                  onCancel={() => progressManager.cancelOperation(tutorOp.operationId)}
+                  onRetry={
+                    tutorOp.lifecycle === 'failed' && lastPrompt
+                      ? () => void sendMessage(lastPrompt)
+                      : undefined
+                  }
+                  onDismiss={
+                    isTerminalLifecycle(tutorOp.lifecycle)
+                      ? () => setTutorOpId(null)
+                      : undefined
+                  }
+                />
               )}
             </div>
 

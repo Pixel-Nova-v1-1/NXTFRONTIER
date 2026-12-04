@@ -22,7 +22,13 @@ from PIL import Image
 
 from nova_study import config as cfg
 from nova_study.ai.security import get_nvidia_key, redact_secrets, validate_key_format
-from nova_study.database.connection import db_execute, db_fetch_one, new_id, now_iso
+from nova_study.database.connection import (
+    db_execute,
+    db_fetch_one,
+    get_active_user_id,
+    new_id,
+    now_iso,
+)
 from nova_study.exceptions import (
     AuthenticationError,
     ConfigurationError,
@@ -291,7 +297,7 @@ async def _record_parse_usage(
             """,
             (
                 new_id("use"),
-                cfg.DEFAULT_USER_ID,
+                get_active_user_id(),
                 model_id,
                 now_iso(),
                 output_tokens,

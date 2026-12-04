@@ -6,8 +6,7 @@ from api.models import SettingsUpdateRequest
 from nova_study.ai.gemini_client import get_gemini_embedding_model, get_gemini_model
 from nova_study.ai.model_router import model_router
 from nova_study.ai.usage_tracker import get_usage_summary
-from nova_study.config import DEFAULT_USER_ID
-from nova_study.database.connection import db_execute, db_fetch_one, now_iso
+from nova_study.database.connection import db_execute, db_fetch_one, get_active_user_id, now_iso
 from nova_study.exceptions import NotFoundError
 
 router = APIRouter(tags=["settings"])
@@ -16,7 +15,8 @@ router = APIRouter(tags=["settings"])
 @router.get("/settings")
 async def get_settings():
     """Return student profile preferences and multi-provider AI status (never exposes API keys)."""
-    user = await db_fetch_one("SELECT * FROM users WHERE id = ?", (DEFAULT_USER_ID,))
+    uid = get_active_user_id()
+    user = await db_fetch_one("SELECT * FROM users WHERE id = ?", (uid,))
     if not user:
         raise NotFoundError("Student profile not found")
 
@@ -68,7 +68,8 @@ async def get_settings():
 @router.put("/settings")
 async def update_settings(payload: SettingsUpdateRequest):
     """Update student profile preferences."""
-    user = await db_fetch_one("SELECT * FROM users WHERE id = ?", (DEFAULT_USER_ID,))
+    uid = get_active_user_id()
+    user = await db_fetch_one("SELECT * FROM users WHERE id = ?", (uid,))
     if not user:
         raise NotFoundError("Student profile not found")
 
@@ -96,7 +97,7 @@ async def update_settings(payload: SettingsUpdateRequest):
             preferred_difficulty,
             daily_target_minutes,
             now_iso(),
-            DEFAULT_USER_ID,
+            uid,
         ),
     )
     return await get_settings()

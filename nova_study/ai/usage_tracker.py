@@ -13,7 +13,14 @@ from typing import Any, Awaitable, Callable, Optional
 from loguru import logger
 
 from nova_study import config as cfg
-from nova_study.database.connection import db_execute, db_fetch_all, db_fetch_one, new_id, now_iso
+from nova_study.database.connection import (
+    db_execute,
+    db_fetch_all,
+    db_fetch_one,
+    get_active_user_id,
+    new_id,
+    now_iso,
+)
 from nova_study.exceptions import AuthenticationError, QuotaExhaustedError, RateLimitError
 
 
@@ -193,11 +200,12 @@ async def record_usage(
     escalation_reason: Optional[str] = None,
     estimated_cost_usd: Optional[float] = None,
     error_type: Optional[str] = None,
-    user_id: str = cfg.DEFAULT_USER_ID,
+    user_id: Optional[str] = None,
 ) -> None:
     """Persist provider usage telemetry without ever inventing token or cost numbers."""
     if not is_usage_tracking_enabled():
         return
+    user_id = user_id or get_active_user_id()
     try:
         ts = now_iso()
         await db_execute(

@@ -5,8 +5,7 @@ from typing import Optional
 from fastapi import APIRouter, Query
 
 from api.models import MindMapExpandNodeRequest, MindMapGenerateRequest
-from nova_study.config import DEFAULT_USER_ID
-from nova_study.database.connection import db_fetch_all
+from nova_study.database.connection import db_fetch_all, get_active_user_id
 from nova_study.learning.gap_detector import analyze_mistakes_with_gemini, detect_knowledge_gaps
 from nova_study.learning.mind_map import (
     delete_mind_map,
@@ -22,8 +21,9 @@ router = APIRouter(tags=["knowledge"])
 @router.get("/knowledge-map")
 async def get_knowledge_map(subject_id: Optional[str] = Query(None)):
     """Return concept-level mastery, prerequisite relationships, and detected knowledge gaps."""
-    where_sub = "WHERE c.subject_id = ?" if subject_id else ""
-    params = (DEFAULT_USER_ID, subject_id) if subject_id else (DEFAULT_USER_ID,)
+    uid = get_active_user_id()
+    where_sub = "WHERE s.user_id = ? AND c.subject_id = ?" if subject_id else "WHERE s.user_id = ?"
+    params = (uid, uid, subject_id) if subject_id else (uid, uid)
 
     concepts = await db_fetch_all(
         f"""
@@ -52,8 +52,8 @@ async def get_knowledge_map(subject_id: Optional[str] = Query(None)):
         params,
     )
 
-    edge_where = "WHERE c.subject_id = ?" if subject_id else ""
-    edge_params = (subject_id,) if subject_id else ()
+    edge_where = "WHERE s.user_id = ? AND c.subject_id = ?" if subject_id else "WHERE s.user_id = ?"
+    edge_params = (uid, subject_id) if subject_id else (uid,)
     prerequisites = await db_fetch_all(
         f"""
         SELECT cp.id, cp.concept_id, c.name AS concept_name,
@@ -61,12 +61,13 @@ async def get_knowledge_map(subject_id: Optional[str] = Query(None)):
         FROM concept_prerequisites cp
         JOIN concepts c ON c.id = cp.concept_id
         JOIN concepts pc ON pc.id = cp.prerequisite_concept_id
+        JOIN subjects s ON s.id = c.subject_id
         {edge_where}
         """,
         edge_params,
     )
 
-    gaps = await detect_knowledge_gaps(subject_id=subject_id, user_id=DEFAULT_USER_ID)
+    gaps = await detect_knowledge_gaps(subject_id=subject_id, user_id=uid)
 
     strong = [c for c in concepts if c["mastery_level"] == "mastered"]
     developing = [c for c in concepts if c["mastery_level"] == "developing"]
@@ -94,12 +95,13 @@ async def get_mistake_analysis(
     semantic: bool = Query(False),
 ):
     """Return mistake patterns and optional Gemini semantic misconception summary."""
+    uid = get_active_user_id()
     if semantic:
         return await analyze_mistakes_with_gemini(
-            subject_id=subject_id, concept_id=concept_id, user_id=DEFAULT_USER_ID
+            subject_id=subject_id, concept_id=concept_id, user_id=uid
         )
     where = "WHERE m.user_id = ? AND m.subject_id = ?"
-    params: list[str] = [DEFAULT_USER_ID, subject_id]
+    params: list[str] = [uid, subject_id]
     if concept_id:
         where += " AND m.concept_id = ?"
         params.append(concept_id)
@@ -125,7 +127,7 @@ async def get_mind_maps(
     return await list_mind_maps(
         subject_id=subject_id,
         material_id=material_id,
-        user_id=DEFAULT_USER_ID,
+        user_id=get_active_user_id(),
     )
 
 
@@ -136,14 +138,15 @@ async def create_mind_map(payload: MindMapGenerateRequest):
         subject_id=payload.subject_id,
         material_id=payload.material_id,
         focus_topic=payload.focus_topic,
-        user_id=DEFAULT_USER_ID,
+        user_id=get_active_user_id(),
+        operation_id=payload.operation_id,
     )
 
 
 @router.get("/mind-maps/{mind_map_id}")
 async def read_mind_map(mind_map_id: str):
     """Fetch a saved mind map with its full node tree."""
-    return await get_mind_map(mind_map_id)
+    return await get_mind_map(mind_map_id, user_id=get_active_user_id())
 
 
 @router.post("/mind-maps/{mind_map_id}/expand")
@@ -152,11 +155,12 @@ async def expand_mind_map(mind_map_id: str, payload: MindMapExpandNodeRequest):
     return await expand_mind_map_node(
         mind_map_id=mind_map_id,
         node_id=payload.node_id,
-        user_id=DEFAULT_USER_ID,
+        user_id=get_active_user_id(),
+        operation_id=payload.operation_id,
     )
 
 
 @router.delete("/mind-maps/{mind_map_id}")
 async def remove_mind_map(mind_map_id: str):
     """Delete a saved mind map."""
-    return await delete_mind_map(mind_map_id)
+    return await delete_mind_map(mind_map_id, user_id=get_active_user_id())

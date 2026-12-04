@@ -32,7 +32,12 @@ import {
   SelectTrigger,
   SelectValue,
 } from '@/components/ui/select'
-import { LoadingSpinner } from '@/components/common/LoadingSpinner'
+import { LoadingState } from '@/components/common/LoadingState'
+import { ProcessingStatus } from '@/components/common/ProcessingStatus'
+import { progressManager } from '@/services/progress/progressManager'
+import { runTrackedOperation } from '@/services/progress/runTrackedOperation'
+import { useOperationProgress } from '@/services/progress/useOperationProgress'
+import { createOperationId, isTerminalLifecycle } from '@/services/progress/progressTypes'
 
 export default function SubjectDetailPage() {
   const params = useParams<{ id: string }>()
@@ -44,6 +49,8 @@ export default function SubjectDetailPage() {
   const [conceptDifficulty, setConceptDifficulty] = useState<'easy' | 'medium' | 'hard'>('medium')
   const [addingConcept, setAddingConcept] = useState(false)
   const [extracting, setExtracting] = useState(false)
+  const [extractOpId, setExtractOpId] = useState<string | null>(null)
+  const extractOp = useOperationProgress(extractOpId)
 
   const [targetConceptId, setTargetConceptId] = useState('')
   const [prereqConceptId, setPrereqConceptId] = useState('')
@@ -76,14 +83,30 @@ export default function SubjectDetailPage() {
 
   const handleExtractConcepts = async () => {
     setExtracting(true)
+    const opId = createOperationId('cnc')
+    setExtractOpId(opId)
     try {
-      const res = await novaApi.extractConcepts(subjectId)
+      const res = await runTrackedOperation(
+        {
+          operationId: opId,
+          operationType: 'concept_extraction',
+          title: 'Auto-extracting concepts',
+          stageLabel: 'Loading indexed study passages',
+        },
+        ({ operationId, signal }) =>
+          novaApi.extractConcepts(subjectId, undefined, { operationId, signal }),
+        {
+          stageLabel: 'Concepts extracted',
+        },
+      )
       refresh()
       toast.success(
         `Extracted ${res.created_concepts?.length ?? 0} concept(s) and ${res.created_prerequisites ?? 0} prerequisite link(s)`
       )
     } catch (err) {
-      toast.error(formatApiError(err))
+      if (!formatApiError(err).toLowerCase().includes('cancel')) {
+        toast.error(formatApiError(err))
+      }
     } finally {
       setExtracting(false)
     }
@@ -111,8 +134,8 @@ export default function SubjectDetailPage() {
 
   if (isLoading || !subject) {
     return (
-      <div className="flex h-full items-center justify-center p-8">
-        <LoadingSpinner />
+      <div className="p-6 max-w-4xl mx-auto">
+        <LoadingState label="Loading subject details..." description="Fetching materials, concepts, and mastery stats." />
       </div>
     )
   }
@@ -171,6 +194,19 @@ export default function SubjectDetailPage() {
             </Button>
           </CardHeader>
           <CardContent className="space-y-4">
+            {extractOp && (
+              <ProcessingStatus
+                state={extractOp}
+                compact
+                onCancel={() => progressManager.cancelOperation(extractOp.operationId)}
+                onRetry={extractOp.lifecycle === 'failed' ? () => void handleExtractConcepts() : undefined}
+                onDismiss={
+                  isTerminalLifecycle(extractOp.lifecycle)
+                    ? () => setExtractOpId(null)
+                    : undefined
+                }
+              />
+            )}
             <form onSubmit={handleAddConcept} className="flex flex-col sm:flex-row gap-2">
               <Input
                 placeholder="Add concept name (e.g., Eigenvalues)"

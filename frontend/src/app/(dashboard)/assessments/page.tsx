@@ -18,6 +18,11 @@ import { Textarea } from '@/components/ui/textarea'
 import { Badge } from '@/components/ui/badge'
 import { Checkbox } from '@/components/ui/checkbox'
 import { RadioGroup, RadioGroupItem } from '@/components/ui/radio-group'
+import { ProcessingStatus } from '@/components/common/ProcessingStatus'
+import { progressManager } from '@/services/progress/progressManager'
+import { runTrackedOperation } from '@/services/progress/runTrackedOperation'
+import { useOperationProgress } from '@/services/progress/useOperationProgress'
+import { createOperationId, isTerminalLifecycle } from '@/services/progress/progressTypes'
 import {
   Select,
   SelectContent,
@@ -48,6 +53,10 @@ export default function AssessmentsPage() {
   const startedAtRef = useRef<number>(0)
   const [submitting, setSubmitting] = useState(false)
   const [result, setResult] = useState<QuizSubmitResponse | null>(null)
+  const [generateOpId, setGenerateOpId] = useState<string | null>(null)
+  const [submitOpId, setSubmitOpId] = useState<string | null>(null)
+  const generateOp = useOperationProgress(generateOpId)
+  const submitOp = useOperationProgress(submitOpId)
 
   const { data: quizzes } = useQuery({
     queryKey: QUERY_KEYS.quizzes(effectiveSubjectId || undefined),
@@ -65,30 +74,51 @@ export default function AssessmentsPage() {
     )
   }
 
-  const handleGenerate = async (e: React.FormEvent) => {
-    e.preventDefault()
+  const handleGenerate = async (e?: React.FormEvent) => {
+    e?.preventDefault()
     if (!effectiveSubjectId) {
       toast.error('Please create a subject first.')
       return
     }
     setGenerating(true)
     setResult(null)
+    const opId = createOperationId('quiz')
+    setGenerateOpId(opId)
     try {
-      const quiz = await novaApi.generateQuiz({
-        subject_id: effectiveSubjectId,
-        material_id: materialId === 'all' ? null : materialId,
-        topic: topic.trim() || null,
-        difficulty,
-        num_questions: numQuestions,
-        question_types: selectedTypes,
-      })
+      const quiz = await runTrackedOperation(
+        {
+          operationId: opId,
+          operationType: 'quiz_generation',
+          title: 'Generating adaptive quiz',
+          stageLabel: 'Analyzing study materials',
+        },
+        ({ operationId, signal }) =>
+          novaApi.generateQuiz(
+            {
+              subject_id: effectiveSubjectId,
+              material_id: materialId === 'all' ? null : materialId,
+              topic: topic.trim() || null,
+              difficulty,
+              num_questions: numQuestions,
+              question_types: selectedTypes,
+              operation_id: operationId,
+            },
+            { signal },
+          ),
+        {
+          stageLabel: 'Quiz ready',
+          getResultId: (q) => q.id,
+        },
+      )
       setActiveQuiz(quiz)
       setAnswers({})
       startedAtRef.current = new Date().getTime()
       qc.invalidateQueries({ queryKey: ['quizzes'] })
       toast.success(`Generated ${quiz.question_count} questions`)
     } catch (err) {
-      toast.error(formatApiError(err))
+      if (!formatApiError(err).toLowerCase().includes('cancel')) {
+        toast.error(formatApiError(err))
+      }
     } finally {
       setGenerating(false)
     }
@@ -106,10 +136,12 @@ export default function AssessmentsPage() {
     }
   }
 
-  const handleSubmit = async (e: React.FormEvent) => {
-    e.preventDefault()
+  const handleSubmit = async (e?: React.FormEvent) => {
+    e?.preventDefault()
     if (!activeQuiz) return
     setSubmitting(true)
+    const opId = createOperationId('eval')
+    setSubmitOpId(opId)
     try {
       const elapsed = startedAtRef.current
         ? Math.max(1, Math.round((new Date().getTime() - startedAtRef.current) / 1000))
@@ -118,10 +150,28 @@ export default function AssessmentsPage() {
         question_id: q.id,
         student_answer: answers[q.id] || '',
       }))
-      const res = await novaApi.submitQuiz(activeQuiz.id, {
-        answers: payload,
-        time_taken_seconds: elapsed,
-      })
+      const res = await runTrackedOperation(
+        {
+          operationId: opId,
+          operationType: 'answer_evaluation',
+          title: 'Evaluating quiz answers',
+          stageLabel: 'Submitting answers',
+        },
+        ({ operationId, signal }) =>
+          novaApi.submitQuiz(
+            activeQuiz.id,
+            {
+              answers: payload,
+              time_taken_seconds: elapsed,
+              operation_id: operationId,
+            },
+            { signal },
+          ),
+        {
+          stageLabel: 'Evaluation complete',
+          getResultId: (r) => r.attempt_id,
+        },
+      )
       setResult(res)
       qc.invalidateQueries({ queryKey: ['attempts'] })
       qc.invalidateQueries({ queryKey: ['quizzes'] })
@@ -131,7 +181,9 @@ export default function AssessmentsPage() {
       qc.invalidateQueries({ queryKey: ['subjects'] })
       toast.success(`Scored ${res.score_percent}% (${res.correct_count}/${res.total_questions})`)
     } catch (err) {
-      toast.error(formatApiError(err))
+      if (!formatApiError(err).toLowerCase().includes('cancel')) {
+        toast.error(formatApiError(err))
+      }
     } finally {
       setSubmitting(false)
     }
@@ -256,6 +308,21 @@ export default function AssessmentsPage() {
               ))}
             </div>
           </form>
+          {generateOp && (
+            <div className="mt-4">
+              <ProcessingStatus
+                state={generateOp}
+                compact
+                onCancel={() => progressManager.cancelOperation(generateOp.operationId)}
+                onRetry={generateOp.lifecycle === 'failed' ? () => void handleGenerate() : undefined}
+                onDismiss={
+                  isTerminalLifecycle(generateOp.lifecycle)
+                    ? () => setGenerateOpId(null)
+                    : undefined
+                }
+              />
+            </div>
+          )}
         </CardContent>
       </Card>
 
@@ -370,6 +437,19 @@ export default function AssessmentsPage() {
                     )}
                   </div>
                 ))}
+                {submitOp && (
+                  <ProcessingStatus
+                    state={submitOp}
+                    compact
+                    onCancel={() => progressManager.cancelOperation(submitOp.operationId)}
+                    onRetry={submitOp.lifecycle === 'failed' ? () => void handleSubmit() : undefined}
+                    onDismiss={
+                      isTerminalLifecycle(submitOp.lifecycle)
+                        ? () => setSubmitOpId(null)
+                        : undefined
+                    }
+                  />
+                )}
                 <div className="flex items-center gap-3">
                   <Button type="submit" disabled={submitting}>
                     {submitting ? 'Evaluating...' : 'Submit Assessment'}

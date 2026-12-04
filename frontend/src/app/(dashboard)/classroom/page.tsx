@@ -5,7 +5,12 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { ExternalLink, GraduationCap, Link2, Unplug } from 'lucide-react'
 import { toast } from 'sonner'
 import { PageHeader } from '@/components/common/PageHeader'
-import { LoadingSpinner } from '@/components/common/LoadingSpinner'
+import { LoadingState } from '@/components/common/LoadingState'
+import { ProcessingStatus } from '@/components/common/ProcessingStatus'
+import { progressManager } from '@/services/progress/progressManager'
+import { runTrackedOperation } from '@/services/progress/runTrackedOperation'
+import { useOperationProgress } from '@/services/progress/useOperationProgress'
+import { createOperationId, isTerminalLifecycle } from '@/services/progress/progressTypes'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
@@ -26,6 +31,8 @@ export default function ClassroomPage() {
   const { data: subjects } = useSubjects()
   const [courseId, setCourseId] = useState('')
   const [subjectId, setSubjectId] = useState('')
+  const [importOpId, setImportOpId] = useState<string | null>(null)
+  const importOp = useOperationProgress(importOpId)
 
   const statusQuery = useQuery({
     queryKey: ['classroom', 'status'],
@@ -62,7 +69,24 @@ export default function ClassroomPage() {
     onError: (error) => toast.error(formatApiError(error)),
   })
   const importMutation = useMutation({
-    mutationFn: novaApi.importClassroomCoursework,
+    mutationFn: async (vars: { course_id: string; coursework_id: string; subject_id: string }) => {
+      const opId = createOperationId('imp')
+      setImportOpId(opId)
+      return runTrackedOperation(
+        {
+          operationId: opId,
+          operationType: 'classroom_import',
+          title: 'Importing Google Classroom coursework',
+          stageLabel: 'Checking Google Classroom item',
+        },
+        ({ operationId, signal }) =>
+          novaApi.importClassroomCoursework(
+            { ...vars, operation_id: operationId },
+            { signal },
+          ),
+        { stageLabel: 'Coursework imported' },
+      )
+    },
     onSuccess: (material) => {
       queryClient.invalidateQueries({ queryKey: ['classroom', 'coursework'] })
       queryClient.invalidateQueries({ queryKey: ['materials'] })
@@ -79,7 +103,11 @@ export default function ClassroomPage() {
         )
       }
     },
-    onError: (error) => toast.error(formatApiError(error)),
+    onError: (error) => {
+      if (!formatApiError(error).toLowerCase().includes('cancel')) {
+        toast.error(formatApiError(error))
+      }
+    },
   })
 
   useEffect(() => {
@@ -121,8 +149,8 @@ export default function ClassroomPage() {
       )
     }
     return (
-      <div className="flex h-full items-center justify-center p-8">
-        <LoadingSpinner />
+      <div className="p-6 max-w-4xl mx-auto">
+        <LoadingState label="Loading Google Classroom connection..." />
       </div>
     )
   }
@@ -255,8 +283,22 @@ export default function ClassroomPage() {
                 </CardDescription>
               </CardHeader>
               <CardContent>
+                {importOp && (
+                  <div className="mb-4">
+                    <ProcessingStatus
+                      state={importOp}
+                      compact
+                      onCancel={() => progressManager.cancelOperation(importOp.operationId)}
+                      onDismiss={
+                        isTerminalLifecycle(importOp.lifecycle)
+                          ? () => setImportOpId(null)
+                          : undefined
+                      }
+                    />
+                  </div>
+                )}
                 {courseworkQuery.isLoading ? (
-                  <div className="flex justify-center py-8"><LoadingSpinner /></div>
+                  <LoadingState label="Loading coursework..." />
                 ) : courseworkQuery.isError ? (
                   <p role="alert" className="text-sm text-destructive">
                     {formatApiError(courseworkQuery.error)}

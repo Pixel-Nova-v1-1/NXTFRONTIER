@@ -13,6 +13,12 @@ from nova_study.ai.gemini_client import (
 )
 from nova_study.ai.model_router import model_router
 from nova_study.database.connection import db_fetch_one
+from services.supabase.client import (
+    get_supabase_anon_key,
+    get_supabase_url,
+    is_supabase_auth_configured,
+    is_supabase_configured,
+)
 
 router = APIRouter()
 
@@ -40,10 +46,17 @@ async def get_config():
         logger.warning(f"SQLite health check failed: {exc}")
 
     configured_providers = model_router.configured_providers()
+    supa_auth = is_supabase_auth_configured()
     return {
         "appName": "Nova Study",
         "version": get_version(),
         "dbStatus": db_status,
+        "dbBackend": "supabase_postgres" if is_supabase_configured() else "sqlite",
+        "supabaseConfigured": is_supabase_configured(),
+        "supabaseAuthEnabled": supa_auth,
+        # Strictly publishable/public values only; never expose service-role or DB URL
+        "supabaseUrl": get_supabase_url() if supa_auth else None,
+        "supabaseAnonKey": get_supabase_anon_key() if supa_auth else None,
         "geminiConfigured": is_gemini_configured(),
         "geminiModel": get_gemini_model(),
         "geminiEmbeddingModel": get_gemini_embedding_model(),

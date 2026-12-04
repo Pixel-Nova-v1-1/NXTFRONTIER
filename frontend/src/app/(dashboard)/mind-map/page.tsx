@@ -9,7 +9,6 @@ import { QUERY_KEYS } from '@/lib/api/query-client'
 import { useMaterials, useSubjects } from '@/lib/hooks/use-novastudy'
 import { formatApiError } from '@/lib/utils/error-handler'
 import { PageHeader } from '@/components/common/PageHeader'
-import { LoadingSpinner } from '@/components/common/LoadingSpinner'
 import { Card, CardContent } from '@/components/ui/card'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
@@ -22,6 +21,12 @@ import {
   SelectValue,
 } from '@/components/ui/select'
 import { InteractiveMindMap } from '@/components/mind-map/InteractiveMindMap'
+import { ProcessingStatus } from '@/components/common/ProcessingStatus'
+import { LoadingState } from '@/components/common/LoadingState'
+import { progressManager } from '@/services/progress/progressManager'
+import { runTrackedOperation } from '@/services/progress/runTrackedOperation'
+import { useOperationProgress } from '@/services/progress/useOperationProgress'
+import { createOperationId, isTerminalLifecycle } from '@/services/progress/progressTypes'
 import { cn } from '@/lib/utils'
 
 export default function MindMapPage() {
@@ -34,6 +39,8 @@ export default function MindMapPage() {
   const [selectedMapId, setSelectedMapId] = useState<string | null>(null)
   const [generating, setGenerating] = useState(false)
   const [expandingNodeId, setExpandingNodeId] = useState<string | null>(null)
+  const [mapOpId, setMapOpId] = useState<string | null>(null)
+  const mapOp = useOperationProgress(mapOpId)
 
   useEffect(() => {
     if (typeof window !== 'undefined') {
@@ -82,18 +89,39 @@ export default function MindMapPage() {
       return
     }
     setGenerating(true)
+    const opId = createOperationId('map')
+    setMapOpId(opId)
     try {
-      const created = await novaApi.generateMindMap({
-        subject_id: subjectId,
-        material_id: activeMaterialId ?? null,
-        focus_topic: focusTopic.trim() || null,
-      })
+      const created = await runTrackedOperation(
+        {
+          operationId: opId,
+          operationType: 'mind_map',
+          title: 'Generating mind map',
+          stageLabel: 'Gathering study excerpts',
+        },
+        ({ operationId, signal }) =>
+          novaApi.generateMindMap(
+            {
+              subject_id: subjectId,
+              material_id: activeMaterialId ?? null,
+              focus_topic: focusTopic.trim() || null,
+              operation_id: operationId,
+            },
+            { signal },
+          ),
+        {
+          stageLabel: 'Mind map ready',
+          getResultId: (m) => m.id,
+        },
+      )
       await qc.invalidateQueries({ queryKey: ['mind-maps'] })
       setSelectedMapId(created.id)
       qc.setQueryData(QUERY_KEYS.mindMap(created.id), created)
       toast.success(`Generated mind map "${created.title}" (${created.node_count} nodes).`)
     } catch (err) {
-      toast.error(formatApiError(err))
+      if (!formatApiError(err).toLowerCase().includes('cancel')) {
+        toast.error(formatApiError(err))
+      }
     } finally {
       setGenerating(false)
     }
@@ -102,13 +130,30 @@ export default function MindMapPage() {
   const handleExpandNode = async (nodeId: string) => {
     if (!selectedMapId) return
     setExpandingNodeId(nodeId)
+    const opId = createOperationId('mapexp')
+    setMapOpId(opId)
     try {
-      const updated = await novaApi.expandMindMapNode(selectedMapId, nodeId)
+      const updated = await runTrackedOperation(
+        {
+          operationId: opId,
+          operationType: 'mind_map_expand',
+          title: 'Expanding mind map branch',
+          stageLabel: 'Retrieving deeper study excerpts',
+        },
+        ({ operationId, signal }) =>
+          novaApi.expandMindMapNode(selectedMapId, nodeId, { operationId, signal }),
+        {
+          stageLabel: 'Branch expanded',
+          getResultId: (m) => m.id,
+        },
+      )
       qc.setQueryData(QUERY_KEYS.mindMap(updated.id), updated)
       await qc.invalidateQueries({ queryKey: ['mind-maps'] })
       toast.success('Added new sub-branches from your study materials.')
     } catch (err) {
-      toast.error(formatApiError(err))
+      if (!formatApiError(err).toLowerCase().includes('cancel')) {
+        toast.error(formatApiError(err))
+      }
     } finally {
       setExpandingNodeId(null)
     }
@@ -248,14 +293,32 @@ export default function MindMapPage() {
               })}
             </div>
           )}
+
+          {mapOp && (
+            <div className="mt-4">
+              <ProcessingStatus
+                state={mapOp}
+                compact
+                onCancel={() => progressManager.cancelOperation(mapOp.operationId)}
+                onRetry={
+                  mapOp.lifecycle === 'failed' && mapOp.operationType === 'mind_map'
+                    ? () => void handleGenerate()
+                    : undefined
+                }
+                onDismiss={
+                  isTerminalLifecycle(mapOp.lifecycle)
+                    ? () => setMapOpId(null)
+                    : undefined
+                }
+              />
+            </div>
+          )}
         </CardContent>
       </Card>
 
       {/* Canvas or Empty State */}
       {loadingMaps || loadingDetail ? (
-        <div className="py-20 flex justify-center">
-          <LoadingSpinner />
-        </div>
+        <LoadingState label="Loading mind map..." description="Preparing interactive nodes and study citations." />
       ) : activeMap?.root_node ? (
         <div className="space-y-2">
           <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-muted-foreground px-1">

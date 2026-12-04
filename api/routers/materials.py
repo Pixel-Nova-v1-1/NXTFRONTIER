@@ -1,4 +1,4 @@
-"""Study materials upload, extraction status, preview, and management router."""
+"""Study materials upload, private storage, extraction status, preview, and management router."""
 
 import json
 import os
@@ -9,19 +9,57 @@ from fastapi import APIRouter, BackgroundTasks, File, Form, Query, UploadFile
 from loguru import logger
 
 from nova_study.config import UPLOADS_FOLDER
-from nova_study.database.connection import db_execute, db_fetch_all, db_fetch_one, new_id, now_iso
+from nova_study.database.connection import (
+    _use_postgres,
+    db_execute,
+    db_fetch_all,
+    db_fetch_one,
+    get_active_user_id,
+    new_id,
+    now_iso,
+)
 from nova_study.exceptions import InvalidInputError, NotFoundError, UnsupportedTypeException
 from nova_study.ingestion.extractors import supported_extensions
 from nova_study.ingestion.service import extract_and_index_material
+from services.supabase.client import is_supabase_configured
+from services.supabase.documents import (
+    create_and_upload_document,
+    delete_user_document,
+    get_user_document,
+    list_user_documents,
+    process_supabase_document,
+)
+from services.supabase.storage import supabase_storage
 
 router = APIRouter(tags=["materials"])
 
 
+def _supabase_active() -> bool:
+    return _use_postgres() and is_supabase_configured()
+
+
 @router.get("/materials")
-async def list_materials(subject_id: Optional[str] = Query(None)):
-    """List study materials, optionally filtered by subject."""
-    where = "WHERE m.subject_id = ?" if subject_id else ""
-    params = (subject_id,) if subject_id else ()
+async def list_materials(
+    subject_id: Optional[str] = Query(None),
+    limit: int = Query(50, ge=1, le=100),
+    offset: int = Query(0, ge=0),
+):
+    """List study materials owned by the authenticated user with pagination."""
+    uid = get_active_user_id()
+    if _supabase_active():
+        return await list_user_documents(
+            user_id=uid,
+            subject_id=subject_id,
+            limit=limit,
+            offset=offset,
+        )
+
+    where = "WHERE 1=1"
+    params: list[object] = []
+    if subject_id:
+        where += " AND m.subject_id = ?"
+        params.append(subject_id)
+    params.extend([limit, offset])
     return await db_fetch_all(
         f"""
         SELECT
@@ -34,8 +72,9 @@ async def list_materials(subject_id: Optional[str] = Query(None)):
         JOIN subjects s ON s.id = m.subject_id
         {where}
         ORDER BY m.created_at DESC
+        LIMIT ? OFFSET ?
         """,
-        params,
+        tuple(params),
     )
 
 
@@ -46,14 +85,61 @@ async def upload_material(
     title: Optional[str] = Form(None),
     process_async: bool = Form(True),
     extraction_mode: str = Form("auto"),
+    operation_id: Optional[str] = Form(None),
     file: UploadFile = File(...),
 ):
-    """Upload a study file (PDF, PPTX, DOCX, TXT, MD, Image) and extract/index it."""
+    """Upload a study file, store privately, and extract/chunk/embed it."""
+    uid = get_active_user_id()
+    safe_mode = extraction_mode if extraction_mode in ("auto", "nvidia", "offline") else "auto"
+    raw_bytes = await file.read()
+    original_name = Path(file.filename or "study_material.txt").name
+
+    if _supabase_active():
+        subject = await db_fetch_one(
+            "SELECT id FROM subjects WHERE id = ? AND user_id = ?",
+            (subject_id, uid),
+        )
+        if not subject:
+            raise NotFoundError(f"Subject '{subject_id}' not found")
+
+        doc, is_dup = await create_and_upload_document(
+            user_id=uid,
+            subject_id=subject_id,
+            title=title,
+            raw_bytes=raw_bytes,
+            original_filename=original_name,
+            declared_mime=file.content_type,
+            operation_id=operation_id,
+        )
+        if is_dup:
+            return await get_user_document(doc["id"], user_id=uid)
+
+        if process_async:
+            background_tasks.add_task(
+                process_supabase_document,
+                document_id=doc["id"],
+                user_id=uid,
+                raw_bytes=raw_bytes,
+                extraction_mode=safe_mode,
+                resume_only=False,
+                operation_id=operation_id,
+            )
+        else:
+            await process_supabase_document(
+                document_id=doc["id"],
+                user_id=uid,
+                raw_bytes=raw_bytes,
+                extraction_mode=safe_mode,
+                resume_only=False,
+                operation_id=operation_id,
+            )
+        return await get_user_document(doc["id"], user_id=uid)
+
+    # Local SQLite fallback (offline unit tests)
     subject = await db_fetch_one("SELECT id FROM subjects WHERE id = ?", (subject_id,))
     if not subject:
         raise NotFoundError(f"Subject '{subject_id}' not found")
 
-    original_name = Path(file.filename or "study_material.txt").name
     ext = Path(original_name).suffix.lower()
     if ext not in supported_extensions():
         raise UnsupportedTypeException(
@@ -67,7 +153,6 @@ async def upload_material(
     if not str(dest_path).startswith(str(uploads_root)):
         raise InvalidInputError("Invalid upload filename")
 
-    raw_bytes = await file.read()
     if not raw_bytes:
         raise InvalidInputError("Uploaded file is empty")
 
@@ -95,7 +180,6 @@ async def upload_material(
         ),
     )
 
-    safe_mode = extraction_mode if extraction_mode in ("auto", "nvidia", "offline") else "auto"
     if process_async:
         background_tasks.add_task(
             extract_and_index_material,
@@ -104,6 +188,7 @@ async def upload_material(
             str(dest_path),
             auto_embed=True,
             extraction_mode=safe_mode,
+            operation_id=operation_id,
         )
     else:
         await extract_and_index_material(
@@ -112,15 +197,19 @@ async def upload_material(
             str(dest_path),
             auto_embed=True,
             extraction_mode=safe_mode,
+            operation_id=operation_id,
         )
 
-    material = await get_material(mat_id)
-    return material
+    return await get_material(mat_id)
 
 
 @router.get("/materials/{material_id}")
 async def get_material(material_id: str):
     """Get detailed study material metadata, extracted text preview, and chunk references."""
+    uid = get_active_user_id()
+    if _supabase_active():
+        return await get_user_document(material_id, user_id=uid, include_chunks=True)
+
     row = await db_fetch_one(
         """
         SELECT m.*, s.name AS subject_name
@@ -160,29 +249,70 @@ async def get_material(material_id: str):
     }
 
 
+@router.get("/materials/{material_id}/signed-url")
+async def get_material_signed_url(
+    material_id: str,
+    expires_in: Optional[int] = Query(None, ge=30, le=3600),
+):
+    """Generate a short-lived signed URL for private document access after strict ownership verification."""
+    uid = get_active_user_id()
+    if not _supabase_active():
+        raise InvalidInputError("Signed storage URLs are only available when Supabase Storage is configured.")
+    doc = await get_user_document(material_id, user_id=uid, include_chunks=False)
+    signed_url = supabase_storage.create_signed_url(
+        doc["storage_path"],
+        expected_user_id=uid,
+        expires_in=expires_in,
+    )
+    return {
+        "document_id": material_id,
+        "signed_url": signed_url,
+        "expires_in": expires_in or 300,
+    }
+
+
 @router.post("/materials/{material_id}/reprocess")
 async def reprocess_material(
     material_id: str,
     extraction_mode: str = Query("auto"),
+    force_reextract: bool = Query(False),
+    operation_id: Optional[str] = Query(None),
 ):
-    """Retry extraction and indexing for a study material."""
+    """Retry extraction or resume embedding for a study material owned by the current user."""
+    uid = get_active_user_id()
+    safe_mode = extraction_mode if extraction_mode in ("auto", "nvidia", "offline") else "auto"
+
+    if _supabase_active():
+        await process_supabase_document(
+            document_id=material_id,
+            user_id=uid,
+            extraction_mode=safe_mode,
+            resume_only=not force_reextract,
+            operation_id=operation_id,
+        )
+        return await get_user_document(material_id, user_id=uid)
+
     row = await db_fetch_one("SELECT * FROM study_materials WHERE id = ?", (material_id,))
     if not row:
         raise NotFoundError(f"Study material '{material_id}' not found")
-    safe_mode = extraction_mode if extraction_mode in ("auto", "nvidia", "offline") else "auto"
     await extract_and_index_material(
         material_id,
         row["subject_id"],
         row["file_path"],
         auto_embed=True,
         extraction_mode=safe_mode,
+        operation_id=operation_id,
     )
     return await get_material(material_id)
 
 
 @router.delete("/materials/{material_id}")
 async def delete_material(material_id: str):
-    """Delete a study material, its chunks, FTS entries, and uploaded file."""
+    """Delete a study material, its chunks, embeddings, FTS entries, and private stored file."""
+    uid = get_active_user_id()
+    if _supabase_active():
+        return await delete_user_document(material_id, user_id=uid)
+
     row = await db_fetch_one("SELECT * FROM study_materials WHERE id = ?", (material_id,))
     if not row:
         raise NotFoundError(f"Study material '{material_id}' not found")

@@ -6,17 +6,17 @@ from typing import Any, Optional
 from nova_study.ai.base import AIRequest, ComplexityTier, TaskType
 from nova_study.ai.model_router import model_router
 from nova_study.ai.prompt_registry import MISTAKE_COACH_SYSTEM_PROMPT
-from nova_study.config import DEFAULT_USER_ID
-from nova_study.database.connection import db_fetch_all
+from nova_study.database.connection import db_fetch_all, get_active_user_id
 
 
 async def detect_knowledge_gaps(
     subject_id: Optional[str] = None,
-    user_id: str = DEFAULT_USER_ID,
+    user_id: Optional[str] = None,
 ) -> list[dict[str, Any]]:
     """Identify weak concepts, recurring misconceptions, weak prerequisites, and under-assessed topics."""
-    where_sub = "WHERE c.subject_id = ?" if subject_id else ""
-    params: tuple[Any, ...] = (user_id, subject_id) if subject_id else (user_id,)
+    uid = user_id or get_active_user_id()
+    where_sub = "WHERE s.user_id = ? AND c.subject_id = ?" if subject_id else "WHERE s.user_id = ?"
+    params: tuple[Any, ...] = (uid, uid, subject_id) if subject_id else (uid, uid)
 
     concepts = await db_fetch_all(
         f"""
@@ -165,11 +165,12 @@ async def detect_knowledge_gaps(
 async def analyze_mistakes_with_gemini(
     subject_id: str,
     concept_id: Optional[str] = None,
-    user_id: str = DEFAULT_USER_ID,
+    user_id: Optional[str] = None,
 ) -> dict[str, Any]:
     """Summarize recurring mistake patterns, using Gemini only when multiple descriptive mistakes exist."""
+    uid = user_id or get_active_user_id()
     where = "WHERE m.user_id = ? AND m.subject_id = ?"
-    params: list[Any] = [user_id, subject_id]
+    params: list[Any] = [uid, subject_id]
     if concept_id:
         where += " AND m.concept_id = ?"
         params.append(concept_id)
@@ -227,6 +228,7 @@ async def analyze_mistakes_with_gemini(
                     cache_kind="mistake_summary",
                     cache_ttl_hours=6,
                     escalation_reason="multi_record_misconception_pattern",
+                    user_id=uid,
                 )
             )
             summary = ai_resp.text

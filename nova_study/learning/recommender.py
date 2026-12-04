@@ -3,21 +3,58 @@
 from datetime import datetime, timezone
 from typing import Any, Optional
 
-from nova_study.config import DEFAULT_USER_ID
-from nova_study.database.connection import db_execute, db_executemany, db_fetch_all, new_id, now_iso
+from nova_study.database.connection import (
+    db_execute,
+    db_executemany,
+    db_fetch_all,
+    get_active_user_id,
+    new_id,
+    now_iso,
+)
 from nova_study.learning.gap_detector import detect_knowledge_gaps
+from services.progress import progress_broker
 
 
 async def generate_learning_recommendations(
     *,
     subject_id: Optional[str] = None,
-    user_id: str = DEFAULT_USER_ID,
+    user_id: Optional[str] = None,
     limit: int = 8,
     persist: bool = True,
+    operation_id: Optional[str] = None,
 ) -> list[dict[str, Any]]:
     """Build prioritized learning recommendations respecting prerequisite readiness."""
-    where_sub = "WHERE c.subject_id = ?" if subject_id else ""
-    params: tuple[Any, ...] = (user_id, subject_id) if subject_id else (user_id,)
+    uid = user_id or get_active_user_id()
+
+    def _emit(
+        *,
+        lifecycle: str,
+        percent: float,
+        stage: str,
+        stage_label: str,
+        description: Optional[str] = None,
+    ) -> None:
+        progress_broker.emit(
+            operation_id,
+            user_id=uid,
+            operation_type="learning_path",
+            lifecycle=lifecycle,  # type: ignore[arg-type]
+            mode="determinate",
+            percent=percent,
+            stage=stage,
+            stage_label=stage_label,
+            description=description,
+        )
+
+    _emit(
+        lifecycle="preparing",
+        percent=15.0,
+        stage="analyzing_history",
+        stage_label="Analyzing study history & mastery",
+        description="Loading concept mastery levels across your subjects...",
+    )
+    where_sub = "WHERE s.user_id = ? AND c.subject_id = ?" if subject_id else "WHERE s.user_id = ?"
+    params: tuple[Any, ...] = (uid, uid, subject_id) if subject_id else (uid, uid)
 
     concepts = await db_fetch_all(
         f"""
@@ -42,7 +79,22 @@ async def generate_learning_recommendations(
     )
 
     if not concepts:
+        _emit(
+            lifecycle="completed",
+            percent=100.0,
+            stage="completed",
+            stage_label="Learning path up to date",
+            description="No concepts available to schedule yet.",
+        )
         return []
+
+    _emit(
+        lifecycle="processing",
+        percent=40.0,
+        stage="identifying_gaps",
+        stage_label="Checking prerequisites & knowledge gaps",
+        description=f"Evaluating {len(concepts)} concept(s)...",
+    )
 
     prereq_rows = await db_fetch_all(
         """
@@ -62,7 +114,7 @@ async def generate_learning_recommendations(
     for pr in prereq_rows:
         prereqs_by_target.setdefault(pr["concept_id"], []).append(pr)
 
-    gaps = await detect_knowledge_gaps(subject_id=subject_id, user_id=user_id)
+    gaps = await detect_knowledge_gaps(subject_id=subject_id, user_id=uid)
     gap_map = {g["concept_id"]: g for g in gaps}
 
     now = datetime.now(timezone.utc)
@@ -177,16 +229,31 @@ async def generate_learning_recommendations(
     candidates.sort(key=lambda r: -r["priority_score"])
     selected = candidates[:limit]
 
+    _emit(
+        lifecycle="processing",
+        percent=72.0,
+        stage="prioritizing",
+        stage_label="Prioritizing study path",
+        description=f"Selected {len(selected)} highest-impact next steps.",
+    )
+
     if persist:
+        _emit(
+            lifecycle="finalizing",
+            percent=88.0,
+            stage="saving",
+            stage_label="Saving adaptive recommendations",
+            description="Persisting updated learning path...",
+        )
         if subject_id:
             await db_execute(
                 "DELETE FROM learning_recommendations WHERE user_id = ? AND subject_id = ? AND status = 'pending'",
-                (user_id, subject_id),
+                (uid, subject_id),
             )
         else:
             await db_execute(
                 "DELETE FROM learning_recommendations WHERE user_id = ? AND status = 'pending'",
-                (user_id,),
+                (uid,),
             )
 
         now_str = now_iso()
@@ -199,7 +266,7 @@ async def generate_learning_recommendations(
             rows_to_insert.append(
                 (
                     rec_id,
-                    user_id,
+                    uid,
                     rec["subject_id"],
                     rec["concept_id"],
                     rec["activity_type"],
@@ -221,5 +288,13 @@ async def generate_learning_recommendations(
                 """,
                 rows_to_insert,
             )
+
+    _emit(
+        lifecycle="completed",
+        percent=100.0,
+        stage="completed",
+        stage_label="Learning path updated",
+        description=f"Ready with {len(selected)} personalized recommendation(s).",
+    )
 
     return selected

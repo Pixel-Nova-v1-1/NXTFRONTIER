@@ -6,9 +6,17 @@ from fastapi import APIRouter
 
 from api.models import ConceptCreate, PrerequisiteCreate, SubjectCreate, SubjectUpdate
 from nova_study.ai.gemini_client import gemini_client, is_gemini_configured
-from nova_study.config import DEFAULT_USER_ID
-from nova_study.database.connection import db_execute, db_fetch_all, db_fetch_one, new_id, now_iso
+from nova_study.ai.security import redact_secrets
+from nova_study.database.connection import (
+    db_execute,
+    db_fetch_all,
+    db_fetch_one,
+    get_active_user_id,
+    new_id,
+    now_iso,
+)
 from nova_study.exceptions import ConflictError, InvalidInputError, NotFoundError
+from services.progress import progress_broker
 
 router = APIRouter(tags=["subjects"])
 
@@ -16,6 +24,7 @@ router = APIRouter(tags=["subjects"])
 @router.get("/subjects")
 async def list_subjects():
     """List all subjects with material count, concept count, and average mastery."""
+    uid = get_active_user_id()
     rows = await db_fetch_all(
         """
         SELECT
@@ -32,7 +41,7 @@ async def list_subjects():
         WHERE s.user_id = ?
         ORDER BY s.updated_at DESC
         """,
-        (DEFAULT_USER_ID, DEFAULT_USER_ID),
+        (uid, uid),
     )
     return rows
 
@@ -40,6 +49,7 @@ async def list_subjects():
 @router.post("/subjects")
 async def create_subject(payload: SubjectCreate):
     """Create a new study subject."""
+    uid = get_active_user_id()
     name = payload.name.strip()
     if not name:
         raise InvalidInputError("Subject name cannot be empty")
@@ -52,7 +62,7 @@ async def create_subject(payload: SubjectCreate):
         """,
         (
             sid,
-            DEFAULT_USER_ID,
+            uid,
             name,
             payload.description.strip(),
             payload.color_token.strip() or "fern",
@@ -63,7 +73,7 @@ async def create_subject(payload: SubjectCreate):
     )
     return {
         "id": sid,
-        "user_id": DEFAULT_USER_ID,
+        "user_id": uid,
         "name": name,
         "description": payload.description.strip(),
         "color_token": payload.color_token.strip() or "fern",
@@ -79,7 +89,8 @@ async def create_subject(payload: SubjectCreate):
 @router.get("/subjects/{subject_id}")
 async def get_subject(subject_id: str):
     """Get full subject detail including concepts, prerequisites, and materials."""
-    subject = await db_fetch_one("SELECT * FROM subjects WHERE id = ?", (subject_id,))
+    uid = get_active_user_id()
+    subject = await db_fetch_one("SELECT * FROM subjects WHERE id = ? AND user_id = ?", (subject_id, uid))
     if not subject:
         raise NotFoundError(f"Subject '{subject_id}' not found")
 
@@ -109,7 +120,7 @@ async def get_subject(subject_id: str):
         WHERE c.subject_id = ?
         ORDER BY c.created_at ASC
         """,
-        (DEFAULT_USER_ID, subject_id),
+        (uid, subject_id),
     )
 
     prerequisites = await db_fetch_all(
@@ -143,7 +154,8 @@ async def get_subject(subject_id: str):
 
 @router.put("/subjects/{subject_id}")
 async def update_subject(subject_id: str, payload: SubjectUpdate):
-    subject = await db_fetch_one("SELECT * FROM subjects WHERE id = ?", (subject_id,))
+    uid = get_active_user_id()
+    subject = await db_fetch_one("SELECT * FROM subjects WHERE id = ? AND user_id = ?", (subject_id, uid))
     if not subject:
         raise NotFoundError(f"Subject '{subject_id}' not found")
 
@@ -155,25 +167,27 @@ async def update_subject(subject_id: str, payload: SubjectUpdate):
     exam_date = payload.exam_date if payload.exam_date is not None else subject["exam_date"]
 
     await db_execute(
-        "UPDATE subjects SET name = ?, description = ?, color_token = ?, exam_date = ?, updated_at = ? WHERE id = ?",
-        (name, desc, color, exam_date, now_iso(), subject_id),
+        "UPDATE subjects SET name = ?, description = ?, color_token = ?, exam_date = ?, updated_at = ? WHERE id = ? AND user_id = ?",
+        (name, desc, color, exam_date, now_iso(), subject_id, uid),
     )
     return await get_subject(subject_id)
 
 
 @router.delete("/subjects/{subject_id}")
 async def delete_subject(subject_id: str):
-    subject = await db_fetch_one("SELECT id FROM subjects WHERE id = ?", (subject_id,))
+    uid = get_active_user_id()
+    subject = await db_fetch_one("SELECT id FROM subjects WHERE id = ? AND user_id = ?", (subject_id, uid))
     if not subject:
         raise NotFoundError(f"Subject '{subject_id}' not found")
     await db_execute("DELETE FROM chunks_fts WHERE subject_id = ?", (subject_id,))
-    await db_execute("DELETE FROM subjects WHERE id = ?", (subject_id,))
+    await db_execute("DELETE FROM subjects WHERE id = ? AND user_id = ?", (subject_id, uid))
     return {"deleted": True, "id": subject_id}
 
 
 @router.post("/subjects/{subject_id}/concepts")
 async def create_concept(subject_id: str, payload: ConceptCreate):
-    subject = await db_fetch_one("SELECT id FROM subjects WHERE id = ?", (subject_id,))
+    uid = get_active_user_id()
+    subject = await db_fetch_one("SELECT id FROM subjects WHERE id = ? AND user_id = ?", (subject_id, uid))
     if not subject:
         raise NotFoundError(f"Subject '{subject_id}' not found")
     name = payload.name.strip()
@@ -208,7 +222,15 @@ async def create_concept(subject_id: str, payload: ConceptCreate):
 
 @router.delete("/concepts/{concept_id}")
 async def delete_concept(concept_id: str):
-    existing = await db_fetch_one("SELECT id FROM concepts WHERE id = ?", (concept_id,))
+    uid = get_active_user_id()
+    existing = await db_fetch_one(
+        """
+        SELECT c.id FROM concepts c
+        JOIN subjects s ON s.id = c.subject_id
+        WHERE c.id = ? AND s.user_id = ?
+        """,
+        (concept_id, uid),
+    )
     if not existing:
         raise NotFoundError(f"Concept '{concept_id}' not found")
     await db_execute("DELETE FROM concepts WHERE id = ?", (concept_id,))
@@ -216,10 +238,61 @@ async def delete_concept(concept_id: str):
 
 
 @router.post("/subjects/{subject_id}/concepts/extract")
-async def extract_subject_concepts(subject_id: str, material_id: Optional[str] = None):
+async def extract_subject_concepts(
+    subject_id: str,
+    material_id: Optional[str] = None,
+    operation_id: Optional[str] = None,
+):
     """Extract ordered concepts & prerequisite links from uploaded materials using Gemini."""
-    subject = await db_fetch_one("SELECT * FROM subjects WHERE id = ?", (subject_id,))
+    uid = get_active_user_id()
+
+    def _emit(
+        *,
+        lifecycle: str,
+        mode: str,
+        percent: float,
+        stage: str,
+        stage_label: str,
+        description: Optional[str] = None,
+        stage_min: Optional[float] = None,
+        stage_max: Optional[float] = None,
+        error: Optional[str] = None,
+    ) -> None:
+        progress_broker.emit(
+            operation_id,
+            user_id=uid,
+            operation_type="concept_extraction",
+            lifecycle=lifecycle,  # type: ignore[arg-type]
+            mode=mode,  # type: ignore[arg-type]
+            percent=percent,
+            stage=stage,
+            stage_label=stage_label,
+            description=description,
+            stage_min=stage_min,
+            stage_max=stage_max,
+            error=error,
+            result_id=subject_id,
+        )
+
+    _emit(
+        lifecycle="preparing",
+        mode="determinate",
+        percent=12.0,
+        stage="retrieving",
+        stage_label="Loading indexed study passages",
+        description="Gathering material chunks for concept analysis...",
+    )
+
+    subject = await db_fetch_one("SELECT * FROM subjects WHERE id = ? AND user_id = ?", (subject_id, uid))
     if not subject:
+        _emit(
+            lifecycle="failed",
+            mode="determinate",
+            percent=12.0,
+            stage="failed",
+            stage_label="Subject not found",
+            error=f"Subject '{subject_id}' not found",
+        )
         raise NotFoundError(f"Subject '{subject_id}' not found")
 
     if material_id:
@@ -233,10 +306,39 @@ async def extract_subject_concepts(subject_id: str, material_id: Optional[str] =
             (subject_id,),
         )
     if not chunks:
-        raise InvalidInputError("No processed study material found to extract concepts from.")
+        msg = "No processed study material found to extract concepts from."
+        _emit(
+            lifecycle="failed",
+            mode="determinate",
+            percent=20.0,
+            stage="failed",
+            stage_label="No material found",
+            error=msg,
+        )
+        raise InvalidInputError(msg)
 
     if not is_gemini_configured():
-        raise InvalidInputError("Configure GEMINI_API_KEY to auto-extract concepts from study materials.")
+        msg = "Configure GEMINI_API_KEY to auto-extract concepts from study materials."
+        _emit(
+            lifecycle="failed",
+            mode="determinate",
+            percent=22.0,
+            stage="failed",
+            stage_label="AI key required",
+            error=msg,
+        )
+        raise InvalidInputError(msg)
+
+    _emit(
+        lifecycle="processing",
+        mode="stage_estimated",
+        percent=35.0,
+        stage="extracting_concepts",
+        stage_label="Extracting core concepts & prerequisites",
+        description=f"Analyzing {len(chunks)} passage(s) from {subject['name']}...",
+        stage_min=35.0,
+        stage_max=82.0,
+    )
 
     sample_text = "\n\n".join(c["content"][:700] for c in chunks)[:7500]
     prompt = f"""Analyze this study material for subject '{subject['name']}' and identify 4 to 8 core concepts and their prerequisite ordering.
@@ -255,11 +357,31 @@ Return JSON only:
 Material excerpt:
 {sample_text}"""
 
-    parsed = await gemini_client.generate_json(
-        prompt,
-        system_instruction="You are a curriculum designer. Return valid JSON only.",
-        temperature=0.2,
-        max_output_tokens=1200,
+    try:
+        parsed = await gemini_client.generate_json(
+            prompt,
+            system_instruction="You are a curriculum designer. Return valid JSON only.",
+            temperature=0.2,
+            max_output_tokens=1200,
+        )
+    except Exception as exc:
+        _emit(
+            lifecycle="failed",
+            mode="stage_estimated",
+            percent=82.0,
+            stage="failed",
+            stage_label="Concept extraction failed",
+            error=redact_secrets(exc),
+        )
+        raise
+
+    _emit(
+        lifecycle="finalizing",
+        mode="determinate",
+        percent=90.0,
+        stage="saving",
+        stage_label="Saving concepts & prerequisite links",
+        description="Updating your curriculum graph...",
     )
     items = parsed.get("concepts") if isinstance(parsed, dict) else []
     if not isinstance(items, list):
@@ -309,6 +431,15 @@ Material excerpt:
                 except Exception:
                     pass
 
+    _emit(
+        lifecycle="completed",
+        mode="determinate",
+        percent=100.0,
+        stage="completed",
+        stage_label="Concept extraction complete",
+        description=f"Added {len(created_concepts)} concept(s) and {created_prereqs} prerequisite link(s).",
+    )
+
     return {
         "created_concepts": created_concepts,
         "created_prerequisites": created_prereqs,
@@ -318,11 +449,18 @@ Material excerpt:
 @router.post("/prerequisites")
 async def add_prerequisite(payload: PrerequisiteCreate):
     """Create a directed prerequisite relationship between two concepts."""
+    uid = get_active_user_id()
     if payload.concept_id == payload.prerequisite_concept_id:
         raise InvalidInputError("A concept cannot be a prerequisite of itself")
 
-    target = await db_fetch_one("SELECT id FROM concepts WHERE id = ?", (payload.concept_id,))
-    prereq = await db_fetch_one("SELECT id FROM concepts WHERE id = ?", (payload.prerequisite_concept_id,))
+    target = await db_fetch_one(
+        "SELECT c.id FROM concepts c JOIN subjects s ON s.id = c.subject_id WHERE c.id = ? AND s.user_id = ?",
+        (payload.concept_id, uid),
+    )
+    prereq = await db_fetch_one(
+        "SELECT c.id FROM concepts c JOIN subjects s ON s.id = c.subject_id WHERE c.id = ? AND s.user_id = ?",
+        (payload.prerequisite_concept_id, uid),
+    )
     if not target or not prereq:
         raise NotFoundError("Both concept and prerequisite concept must exist")
 

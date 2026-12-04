@@ -27,12 +27,14 @@ from api.routers import (
     knowledge,
     learning_path,
     materials,
+    progress,
     settings,
     subjects,
     tutor,
 )
 from nova_study.ai.model_router import model_router
 from nova_study.ai.security import redact_secrets
+from nova_study.database.connection import _use_postgres
 from nova_study.database.migrations import run_migrations
 from nova_study.exceptions import (
     AuthenticationError,
@@ -49,6 +51,13 @@ from nova_study.exceptions import (
     UnsupportedTypeException,
 )
 from nova_study.utils.encryption import get_secret_from_env
+from services.supabase.client import (
+    close_pg_pool,
+    get_pg_pool,
+    is_supabase_configured,
+    validate_supabase_configuration,
+)
+from services.supabase.storage import supabase_storage
 
 load_dotenv()
 
@@ -100,8 +109,15 @@ def _cors_headers(request: Request) -> dict[str, str]:
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     logger.info("Starting Nova Study API...")
-    version = await run_migrations()
-    logger.info(f"SQLite schema ready at version {version}")
+    supa_status = validate_supabase_configuration()
+    if _use_postgres() and is_supabase_configured():
+        await get_pg_pool()
+        supabase_storage.ensure_private_bucket()
+        logger.info("Supabase PostgreSQL + pgvector + private Storage ready")
+    else:
+        version = await run_migrations()
+        logger.info(f"SQLite schema ready at version {version} (supabase_configured={supa_status['configured']})")
+
     configured = model_router.configured_providers()
     if configured:
         logger.info(f"Multi-Provider AI Router ready (configured providers: {', '.join(configured)})")
@@ -110,6 +126,7 @@ async def lifespan(app: FastAPI):
             "No AI provider keys configured. Non-AI study features work normally; configure GEMINI_API_KEY, GROQ_API_KEY, or NVIDIA_API_KEY in .env for AI features."
         )
     yield
+    await close_pg_pool()
     logger.info("Nova Study API shutdown complete")
 
 
@@ -129,6 +146,8 @@ app.add_middleware(
         "/openapi.json",
         "/redoc",
         "/api/auth/status",
+        "/api/auth/login",
+        "/api/auth/signup",
         "/api/config",
         "/api/classroom/oauth/callback",
     ],
@@ -221,6 +240,7 @@ app.include_router(ai_system.router, prefix="/api")
 app.include_router(dashboard.router, prefix="/api")
 app.include_router(subjects.router, prefix="/api")
 app.include_router(materials.router, prefix="/api")
+app.include_router(progress.router, prefix="/api")
 app.include_router(tutor.router, prefix="/api")
 app.include_router(assessments.router, prefix="/api")
 app.include_router(knowledge.router, prefix="/api")

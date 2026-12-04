@@ -6,8 +6,13 @@ from fastapi import APIRouter, Query
 
 from api.models import ProgressRecordRequest
 from nova_study.ai.tools import tool_update_learning_progress
-from nova_study.config import DEFAULT_USER_ID
-from nova_study.database.connection import db_execute, db_fetch_all, db_fetch_one, now_iso
+from nova_study.database.connection import (
+    db_execute,
+    db_fetch_all,
+    db_fetch_one,
+    get_active_user_id,
+    now_iso,
+)
 from nova_study.exceptions import NotFoundError
 from nova_study.learning.recommender import generate_learning_recommendations
 
@@ -18,15 +23,21 @@ router = APIRouter(tags=["learning-path"])
 async def get_learning_path(
     subject_id: Optional[str] = Query(None),
     refresh: bool = Query(False),
+    operation_id: Optional[str] = Query(None),
 ):
     """Get pending adaptive recommendations, completed activities, and priority concepts."""
+    uid = get_active_user_id()
     if refresh:
         await generate_learning_recommendations(
-            subject_id=subject_id, user_id=DEFAULT_USER_ID, limit=8, persist=True
+            subject_id=subject_id,
+            user_id=uid,
+            limit=8,
+            persist=True,
+            operation_id=operation_id,
         )
 
     where = "WHERE r.user_id = ?"
-    params: list[str] = [DEFAULT_USER_ID]
+    params: list[str] = [uid]
     if subject_id:
         where += " AND r.subject_id = ?"
         params.append(subject_id)
@@ -48,7 +59,7 @@ async def get_learning_path(
 
     if not pending and not refresh:
         await generate_learning_recommendations(
-            subject_id=subject_id, user_id=DEFAULT_USER_ID, limit=8, persist=True
+            subject_id=subject_id, user_id=uid, limit=8, persist=True
         )
         pending = await db_fetch_all(
             f"""
@@ -87,17 +98,18 @@ async def get_learning_path(
 @router.post("/learning-path/{recommendation_id}/complete")
 async def complete_recommendation(recommendation_id: str):
     """Mark a recommended learning activity as completed and update concept study timestamp."""
+    uid = get_active_user_id()
     rec = await db_fetch_one(
-        "SELECT * FROM learning_recommendations WHERE id = ?",
-        (recommendation_id,),
+        "SELECT * FROM learning_recommendations WHERE id = ? AND user_id = ?",
+        (recommendation_id, uid),
     )
     if not rec:
         raise NotFoundError(f"Recommendation '{recommendation_id}' not found")
 
     now = now_iso()
     await db_execute(
-        "UPDATE learning_recommendations SET status = 'completed', completed_at = ? WHERE id = ?",
-        (now, recommendation_id),
+        "UPDATE learning_recommendations SET status = 'completed', completed_at = ? WHERE id = ? AND user_id = ?",
+        (now, recommendation_id, uid),
     )
     if rec.get("concept_id"):
         await tool_update_learning_progress(
@@ -107,7 +119,7 @@ async def complete_recommendation(recommendation_id: str):
         )
     # Recompute next adaptive recommendations cleanly
     await generate_learning_recommendations(
-        subject_id=rec["subject_id"], user_id=DEFAULT_USER_ID, limit=8, persist=True
+        subject_id=rec["subject_id"], user_id=uid, limit=8, persist=True
     )
     return {"completed": True, "id": recommendation_id, "completed_at": now}
 

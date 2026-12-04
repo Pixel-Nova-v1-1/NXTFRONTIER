@@ -16,8 +16,15 @@ from nova_study.ai.response_validator import validate_tool_arguments, validate_t
 from nova_study.ai.security import redact_secrets
 from nova_study.ai.task_classifier import classify_orchestrator_turn
 from nova_study.ai.tools import ORCHESTRATOR_TOOLS
-from nova_study.database.connection import db_execute, db_fetch_one, new_id, now_iso
+from nova_study.database.connection import (
+    db_execute,
+    db_fetch_one,
+    get_active_user_id,
+    new_id,
+    now_iso,
+)
 from nova_study.exceptions import InvalidInputError
+from services.progress import progress_broker
 
 
 def _get_max_tool_calls() -> int:
@@ -36,22 +43,73 @@ class NovaStudyOrchestrator:
         material_id: Optional[str] = None,
         session_id: Optional[str] = None,
         explanation_depth: str = "standard",
-        user_id: str = cfg.DEFAULT_USER_ID,
+        user_id: Optional[str] = None,
+        operation_id: Optional[str] = None,
     ) -> dict[str, Any]:
         """Process one student turn with strict tool validation, multi-provider routing, and citations."""
+        user_id = user_id or get_active_user_id()
         if not message or not message.strip():
             raise InvalidInputError("Message cannot be empty")
+
+        def _emit(
+            *,
+            lifecycle: str,
+            mode: str,
+            percent: float,
+            stage: str,
+            stage_label: str,
+            description: Optional[str] = None,
+            stage_min: Optional[float] = None,
+            stage_max: Optional[float] = None,
+            error: Optional[str] = None,
+            result_id: Optional[str] = None,
+        ) -> None:
+            progress_broker.emit(
+                operation_id,
+                user_id=user_id,
+                operation_type="tutor",
+                lifecycle=lifecycle,  # type: ignore[arg-type]
+                mode=mode,  # type: ignore[arg-type]
+                percent=percent,
+                stage=stage,
+                stage_label=stage_label,
+                description=description,
+                stage_min=stage_min,
+                stage_max=stage_max,
+                error=error,
+                result_id=result_id,
+            )
+
+        _emit(
+            lifecycle="preparing",
+            mode="determinate",
+            percent=8.0,
+            stage="preparing",
+            stage_label="Preparing tutor context",
+            description="Loading subject metadata and conversation session...",
+        )
 
         depth = explanation_depth if explanation_depth in ("simple", "standard", "detailed") else "standard"
         started = time.perf_counter()
 
         subject = (
-            await db_fetch_one("SELECT id, name, description FROM subjects WHERE id = ?", (subject_id,))
+            await db_fetch_one(
+                "SELECT id, name, description FROM subjects WHERE id = ? AND user_id = ?",
+                (subject_id, user_id),
+            )
             if subject_id
             else None
         )
         material = (
-            await db_fetch_one("SELECT id, title, file_name FROM study_materials WHERE id = ?", (material_id,))
+            await db_fetch_one(
+                """
+                SELECT m.id, m.title, m.file_name
+                FROM study_materials m
+                JOIN subjects s ON s.id = m.subject_id
+                WHERE m.id = ? AND s.user_id = ?
+                """,
+                (material_id, user_id),
+            )
             if material_id
             else None
         )
@@ -92,11 +150,26 @@ class NovaStudyOrchestrator:
         citations: list[dict[str, Any]] = []
         generated_quiz: Optional[dict[str, Any]] = None
 
-        for call in planned_calls:
+        for idx, call in enumerate(planned_calls, start=1):
+            if progress_broker.is_cancelled(operation_id):
+                raise InvalidInputError("Tutor request cancelled.")
             tool_name = str(call.get("tool", ""))
             tool_fn = ORCHESTRATOR_TOOLS.get(tool_name)
             if not tool_fn:
                 continue
+            step_pct = 14.0 + ((idx - 1) / max(1, len(planned_calls))) * 24.0
+            _emit(
+                lifecycle="processing",
+                mode="determinate",
+                percent=round(step_pct, 1),
+                stage="retrieving" if tool_name == "retrieve_study_material" else "analyzing_tools",
+                stage_label=(
+                    "Retrieving study material"
+                    if tool_name == "retrieve_study_material"
+                    else f"Running {tool_name.replace('_', ' ')}"
+                ),
+                description=f"Step {idx} of {len(planned_calls)}",
+            )
             t_start = time.perf_counter()
             try:
                 validated_args = validate_tool_arguments(tool_name, dict(call.get("args") or {}))
@@ -166,6 +239,29 @@ class NovaStudyOrchestrator:
         suggested_followups: list[str] = []
         routed_meta: Optional[dict[str, Any]] = None
 
+        _emit(
+            lifecycle="processing",
+            mode="determinate",
+            percent=42.0,
+            stage="preparing_context",
+            stage_label="Preparing grounded context",
+            description=f"Loaded {len(citations)} citation(s) from study materials.",
+        )
+
+        if progress_broker.is_cancelled(operation_id):
+            raise InvalidInputError("Tutor request cancelled.")
+
+        _emit(
+            lifecycle="processing",
+            mode="stage_estimated",
+            percent=46.0,
+            stage="generating",
+            stage_label="Generating response",
+            description="Routing request to AI tutor model...",
+            stage_min=46.0,
+            stage_max=86.0,
+        )
+
         try:
             answer_text, suggested_followups, routed_meta = await self._synthesize_response(
                 message=message,
@@ -194,7 +290,24 @@ class NovaStudyOrchestrator:
         except Exception as exc:
             status = "error"
             error_msg = redact_secrets(exc)
+            _emit(
+                lifecycle="failed",
+                mode="stage_estimated",
+                percent=86.0,
+                stage="failed",
+                stage_label="Tutor response failed",
+                error=error_msg,
+            )
             raise
+
+        _emit(
+            lifecycle="finalizing",
+            mode="determinate",
+            percent=92.0,
+            stage="validating",
+            stage_label="Validating citations & saving turn",
+            description="Formatting response and saving chat history...",
+        )
 
         # Step 4: Persist session turn & agent execution log
         latency_ms = int((time.perf_counter() - started) * 1000)
@@ -239,6 +352,16 @@ class NovaStudyOrchestrator:
                 error_msg,
                 now_iso(),
             ),
+        )
+
+        _emit(
+            lifecycle="completed",
+            mode="determinate",
+            percent=100.0,
+            stage="completed",
+            stage_label="Response ready",
+            description="Grounded tutor explanation saved.",
+            result_id=session_id,
         )
 
         return {

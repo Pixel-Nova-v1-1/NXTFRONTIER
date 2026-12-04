@@ -3,8 +3,13 @@
 from datetime import datetime, timezone
 from typing import Optional
 
-from nova_study.config import DEFAULT_USER_ID
-from nova_study.database.connection import db_execute, db_fetch_one, new_id, now_iso
+from nova_study.database.connection import (
+    db_execute,
+    db_fetch_one,
+    get_active_user_id,
+    new_id,
+    now_iso,
+)
 
 DIFFICULTY_WEIGHTS = {
     "easy": 0.85,
@@ -79,9 +84,10 @@ async def record_concept_attempt(
     subject_id: str,
     is_correct: bool,
     difficulty: str = "medium",
-    user_id: str = DEFAULT_USER_ID,
+    user_id: Optional[str] = None,
 ) -> dict:
     """Update persistent student_mastery record after an assessment or practice item."""
+    user_id = user_id or get_active_user_id()
     existing = await db_fetch_one(
         "SELECT * FROM student_mastery WHERE user_id = ? AND concept_id = ?",
         (user_id, concept_id),

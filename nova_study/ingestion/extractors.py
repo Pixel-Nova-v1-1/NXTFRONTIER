@@ -2,7 +2,7 @@
 
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import TYPE_CHECKING, List, Optional
+from typing import TYPE_CHECKING, Callable, List, Optional
 
 if TYPE_CHECKING:
     from services.document_extraction.schema import NormalizedDocument
@@ -379,6 +379,7 @@ async def extract_study_file_async(
     *,
     document_id: Optional[str] = None,
     mode: str = "auto",
+    on_page_progress: Optional[Callable[[int, int, str], None]] = None,
 ) -> ExtractedDocument:
     """Async extraction using intelligent routing (native PDF, offline OCR, and NVIDIA Nemotron 3.5 Parse)."""
     from services.document_extraction.router import ExtractionMode, extract_and_normalize_document
@@ -388,6 +389,7 @@ async def extract_study_file_async(
         file_path,
         document_id=document_id,
         mode=safe_mode,
+        on_page_progress=on_page_progress,
     )
     segments: List[ExtractedSegment] = []
     for page in norm_doc.pages:

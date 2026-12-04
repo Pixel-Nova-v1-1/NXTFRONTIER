@@ -8,8 +8,10 @@ from nova_study import config as cfg
 
 # Known secret prefixes and env variable names that must never leak to logs or responses
 _SECRET_PREFIX_PATTERN = re.compile(
-    r"(gsk_[A-Za-z0-9_\-]{8,}|nvapi-[A-Za-z0-9_\-]{8,}|AIza[A-Za-z0-9_\-]{8,}|AQ\.[A-Za-z0-9_\-\.]{8,})"
+    r"(gsk_[A-Za-z0-9_\-]{8,}|nvapi-[A-Za-z0-9_\-]{8,}|AIza[A-Za-z0-9_\-]{8,}|AQ\.[A-Za-z0-9_\-\.]{8,}|sb_secret_[A-Za-z0-9_\-]{8,}|eyJ[A-Za-z0-9_\-]{12,}\.[A-Za-z0-9_\-]{12,}\.[A-Za-z0-9_\-]{8,})"
 )
+_DB_CRED_PATTERN = re.compile(r"(postgres(?:ql)?://[^:\s]+:)([^@\s]+)(@)")
+_SIGNED_URL_TOKEN_PATTERN = re.compile(r"([?&]token=)[^&\s]+")
 
 # Common prompt-injection control phrases inside untrusted uploaded study documents
 _INJECTION_PATTERNS = [
@@ -48,18 +50,24 @@ def validate_key_format(provider: str, raw_key: str) -> bool:
 
 
 def redact_secrets(value: Any) -> str:
-    """Scrub any configured API keys or known key patterns from strings, logs, and errors."""
+    """Scrub any configured API keys, DB passwords, JWTs, or signed URL tokens from strings, logs, and errors."""
     text = str(value or "")
     for secret in (
         get_gemini_key(),
         get_groq_key(),
         get_nvidia_key(),
+        os.environ.get("SUPABASE_SERVICE_ROLE_KEY", "").strip(),
+        os.environ.get("SUPABASE_DB_URL", "").strip(),
         cfg.GEMINI_API_KEY,
         cfg.GROQ_API_KEY,
         cfg.NVIDIA_API_KEY,
+        cfg.SUPABASE_SERVICE_ROLE_KEY,
+        cfg.SUPABASE_DB_URL,
     ):
         if secret and len(secret) >= 6:
             text = text.replace(secret, "[REDACTED]")
+    text = _DB_CRED_PATTERN.sub(r"\1[REDACTED]\3", text)
+    text = _SIGNED_URL_TOKEN_PATTERN.sub(r"\1[REDACTED]", text)
     text = _SECRET_PREFIX_PATTERN.sub("[REDACTED_KEY]", text)
     return text
 

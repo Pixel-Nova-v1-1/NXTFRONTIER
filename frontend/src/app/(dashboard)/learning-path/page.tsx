@@ -19,7 +19,12 @@ import {
   SelectTrigger,
   SelectValue,
 } from '@/components/ui/select'
-import { LoadingSpinner } from '@/components/common/LoadingSpinner'
+import { LoadingState } from '@/components/common/LoadingState'
+import { ProcessingStatus } from '@/components/common/ProcessingStatus'
+import { progressManager } from '@/services/progress/progressManager'
+import { runTrackedOperation } from '@/services/progress/runTrackedOperation'
+import { useOperationProgress } from '@/services/progress/useOperationProgress'
+import { createOperationId, isTerminalLifecycle } from '@/services/progress/progressTypes'
 
 export default function LearningPathPage() {
   const qc = useQueryClient()
@@ -29,15 +34,33 @@ export default function LearningPathPage() {
   const { data, isLoading } = useLearningPath(activeSubjectId)
   const completeMutation = useCompleteRecommendation()
   const [refreshing, setRefreshing] = useState(false)
+  const [pathOpId, setPathOpId] = useState<string | null>(null)
+  const pathOp = useOperationProgress(pathOpId)
 
   const handleRefresh = async () => {
     setRefreshing(true)
+    const opId = createOperationId('path')
+    setPathOpId(opId)
     try {
-      await novaApi.getLearningPath(activeSubjectId, true)
+      await runTrackedOperation(
+        {
+          operationId: opId,
+          operationType: 'learning_path',
+          title: 'Refreshing adaptive learning path',
+          stageLabel: 'Analyzing study history',
+        },
+        ({ operationId, signal }) =>
+          novaApi.getLearningPath(activeSubjectId, true, { operationId, signal }),
+        {
+          stageLabel: 'Learning path updated',
+        },
+      )
       qc.invalidateQueries({ queryKey: ['learning-path'] })
       toast.success('Learning path updated')
     } catch (err) {
-      toast.error(formatApiError(err))
+      if (!formatApiError(err).toLowerCase().includes('cancel')) {
+        toast.error(formatApiError(err))
+      }
     } finally {
       setRefreshing(false)
     }
@@ -71,10 +94,25 @@ export default function LearningPathPage() {
         }
       />
 
+      {pathOp && (
+        <ProcessingStatus
+          state={pathOp}
+          compact
+          onCancel={() => progressManager.cancelOperation(pathOp.operationId)}
+          onRetry={pathOp.lifecycle === 'failed' ? () => void handleRefresh() : undefined}
+          onDismiss={
+            isTerminalLifecycle(pathOp.lifecycle)
+              ? () => setPathOpId(null)
+              : undefined
+          }
+        />
+      )}
+
       {isLoading || !data ? (
-        <div className="py-16 flex justify-center">
-          <LoadingSpinner />
-        </div>
+        <LoadingState
+          label="Loading learning path..."
+          description="Prioritizing recommended topics and review tasks."
+        />
       ) : (
         <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
           <Card className="lg:col-span-2">

@@ -5,8 +5,7 @@ from typing import Optional
 
 from fastapi import APIRouter, Query
 
-from nova_study.config import DEFAULT_USER_ID
-from nova_study.database.connection import db_fetch_all
+from nova_study.database.connection import db_fetch_all, get_active_user_id
 
 router = APIRouter(tags=["history"])
 
@@ -14,8 +13,9 @@ router = APIRouter(tags=["history"])
 @router.get("/history")
 async def get_learning_history(subject_id: Optional[str] = Query(None)):
     """Return quiz attempts, tutor study sessions, progress over time, and recurring mistakes."""
+    uid = get_active_user_id()
     att_where = "WHERE a.user_id = ?"
-    att_params: list[str] = [DEFAULT_USER_ID]
+    att_params: list[str] = [uid]
     if subject_id:
         att_where += " AND a.subject_id = ?"
         att_params.append(subject_id)
@@ -36,7 +36,7 @@ async def get_learning_history(subject_id: Optional[str] = Query(None)):
     )
 
     ses_where = "WHERE ls.user_id = ?"
-    ses_params: list[str] = [DEFAULT_USER_ID]
+    ses_params: list[str] = [uid]
     if subject_id:
         ses_where += " AND ls.subject_id = ?"
         ses_params.append(subject_id)
@@ -73,7 +73,7 @@ async def get_learning_history(subject_id: Optional[str] = Query(None)):
         )
 
     mistake_where = "WHERE m.user_id = ?"
-    mistake_params: list[str] = [DEFAULT_USER_ID]
+    mistake_params: list[str] = [uid]
     if subject_id:
         mistake_where += " AND m.subject_id = ?"
         mistake_params.append(subject_id)

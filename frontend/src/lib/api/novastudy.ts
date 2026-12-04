@@ -72,11 +72,21 @@ export const novaApi = {
     const { data } = await apiClient.delete(`/concepts/${conceptId}`)
     return data
   },
-  extractConcepts: async (subjectId: string, materialId?: string) => {
+  extractConcepts: async (
+    subjectId: string,
+    materialId?: string,
+    options?: { operationId?: string; signal?: AbortSignal },
+  ) => {
     const { data } = await apiClient.post(
       `/subjects/${subjectId}/concepts/extract`,
       null,
-      { params: materialId ? { material_id: materialId } : undefined }
+      {
+        params: {
+          ...(materialId ? { material_id: materialId } : {}),
+          ...(options?.operationId ? { operation_id: options.operationId } : {}),
+        },
+        signal: options?.signal,
+      },
     )
     return data
   },
@@ -104,12 +114,35 @@ export const novaApi = {
     const { data } = await apiClient.get(`/materials/${id}`)
     return data
   },
-  uploadMaterial: async (formData: FormData): Promise<StudyMaterial> => {
-    const { data } = await apiClient.post('/materials/upload', formData)
+  uploadMaterial: async (
+    formData: FormData,
+    onUploadProgress?: (percent: number) => void,
+    options?: { signal?: AbortSignal },
+  ): Promise<StudyMaterial> => {
+    const { data } = await apiClient.post('/materials/upload', formData, {
+      signal: options?.signal,
+      onUploadProgress: (evt) => {
+        if (onUploadProgress && evt.total && evt.total > 0) {
+          onUploadProgress(Math.min(100, Math.round((evt.loaded * 100) / evt.total)))
+        }
+      },
+    })
     return data
   },
-  reprocessMaterial: async (id: string): Promise<StudyMaterial> => {
-    const { data } = await apiClient.post(`/materials/${id}/reprocess`)
+  getMaterialSignedUrl: async (
+    id: string
+  ): Promise<{ document_id: string; signed_url: string; expires_in: number }> => {
+    const { data } = await apiClient.get(`/materials/${id}/signed-url`)
+    return data
+  },
+  reprocessMaterial: async (
+    id: string,
+    options?: { operationId?: string; signal?: AbortSignal },
+  ): Promise<StudyMaterial> => {
+    const { data } = await apiClient.post(`/materials/${id}/reprocess`, null, {
+      params: options?.operationId ? { operation_id: options.operationId } : undefined,
+      signal: options?.signal,
+    })
     return data
   },
   deleteMaterial: async (id: string) => {
@@ -118,14 +151,20 @@ export const novaApi = {
   },
 
   // AI Tutor
-  sendTutorMessage: async (payload: {
-    message: string
-    subject_id?: string | null
-    material_id?: string | null
-    session_id?: string | null
-    explanation_depth?: 'simple' | 'standard' | 'detailed'
-  }): Promise<TutorTurnResponse> => {
-    const { data } = await apiClient.post('/tutor/message', payload)
+  sendTutorMessage: async (
+    payload: {
+      message: string
+      subject_id?: string | null
+      material_id?: string | null
+      session_id?: string | null
+      explanation_depth?: 'simple' | 'standard' | 'detailed'
+      operation_id?: string
+    },
+    options?: { signal?: AbortSignal },
+  ): Promise<TutorTurnResponse> => {
+    const { data } = await apiClient.post('/tutor/message', payload, {
+      signal: options?.signal,
+    })
     return data
   },
   listTutorSessions: async (subjectId?: string): Promise<TutorSessionSummary[]> => {
@@ -154,16 +193,22 @@ export const novaApi = {
     const { data } = await apiClient.get(`/assessments/quizzes/${id}`)
     return data
   },
-  generateQuiz: async (payload: {
-    subject_id: string
-    material_id?: string | null
-    concept_id?: string | null
-    topic?: string | null
-    difficulty: 'easy' | 'medium' | 'hard'
-    num_questions: number
-    question_types: Array<'mcq' | 'true_false' | 'short_answer'>
-  }): Promise<QuizDetail> => {
-    const { data } = await apiClient.post('/assessments/generate', payload)
+  generateQuiz: async (
+    payload: {
+      subject_id: string
+      material_id?: string | null
+      concept_id?: string | null
+      topic?: string | null
+      difficulty: 'easy' | 'medium' | 'hard'
+      num_questions: number
+      question_types: Array<'mcq' | 'true_false' | 'short_answer'>
+      operation_id?: string
+    },
+    options?: { signal?: AbortSignal },
+  ): Promise<QuizDetail> => {
+    const { data } = await apiClient.post('/assessments/generate', payload, {
+      signal: options?.signal,
+    })
     return data
   },
   submitQuiz: async (
@@ -171,9 +216,13 @@ export const novaApi = {
     payload: {
       answers: Array<{ question_id: string; student_answer: string }>
       time_taken_seconds: number
-    }
+      operation_id?: string
+    },
+    options?: { signal?: AbortSignal },
   ): Promise<QuizSubmitResponse> => {
-    const { data } = await apiClient.post(`/assessments/quizzes/${quizId}/submit`, payload)
+    const { data } = await apiClient.post(`/assessments/quizzes/${quizId}/submit`, payload, {
+      signal: options?.signal,
+    })
     return data
   },
   listAttempts: async (subjectId?: string): Promise<AttemptSummary[]> => {
@@ -205,7 +254,8 @@ export const novaApi = {
   // Learning Path
   getLearningPath: async (
     subjectId?: string,
-    refresh = false
+    refresh = false,
+    options?: { operationId?: string; signal?: AbortSignal },
   ): Promise<{
     recommended: LearningRecommendation[]
     completed: LearningRecommendation[]
@@ -214,7 +264,9 @@ export const novaApi = {
       params: {
         ...(subjectId ? { subject_id: subjectId } : {}),
         ...(refresh ? { refresh: true } : {}),
+        ...(options?.operationId ? { operation_id: options.operationId } : {}),
       },
+      signal: options?.signal,
     })
     return data
   },
@@ -271,16 +323,30 @@ export const novaApi = {
     const { data } = await apiClient.get(`/mind-maps/${id}`)
     return data
   },
-  generateMindMap: async (payload: {
-    subject_id: string
-    material_id?: string | null
-    focus_topic?: string | null
-  }): Promise<MindMapDetail> => {
-    const { data } = await apiClient.post('/mind-maps/generate', payload)
+  generateMindMap: async (
+    payload: {
+      subject_id: string
+      material_id?: string | null
+      focus_topic?: string | null
+      operation_id?: string
+    },
+    options?: { signal?: AbortSignal },
+  ): Promise<MindMapDetail> => {
+    const { data } = await apiClient.post('/mind-maps/generate', payload, {
+      signal: options?.signal,
+    })
     return data
   },
-  expandMindMapNode: async (mindMapId: string, nodeId: string): Promise<MindMapDetail> => {
-    const { data } = await apiClient.post(`/mind-maps/${mindMapId}/expand`, { node_id: nodeId })
+  expandMindMapNode: async (
+    mindMapId: string,
+    nodeId: string,
+    options?: { operationId?: string; signal?: AbortSignal },
+  ): Promise<MindMapDetail> => {
+    const { data } = await apiClient.post(
+      `/mind-maps/${mindMapId}/expand`,
+      { node_id: nodeId, operation_id: options?.operationId },
+      { signal: options?.signal },
+    )
     return data
   },
   deleteMindMap: async (id: string) => {
@@ -315,12 +381,18 @@ export const novaApi = {
     )
     return data
   },
-  importClassroomCoursework: async (payload: {
-    course_id: string
-    coursework_id: string
-    subject_id: string
-  }): Promise<ClassroomImportResponse> => {
-    const { data } = await apiClient.post('/classroom/import', payload)
+  importClassroomCoursework: async (
+    payload: {
+      course_id: string
+      coursework_id: string
+      subject_id: string
+      operation_id?: string
+    },
+    options?: { signal?: AbortSignal },
+  ): Promise<ClassroomImportResponse> => {
+    const { data } = await apiClient.post('/classroom/import', payload, {
+      signal: options?.signal,
+    })
     return data
   },
 }

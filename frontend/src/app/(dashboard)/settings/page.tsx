@@ -17,7 +17,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from '@/components/ui/select'
-import { LoadingSpinner } from '@/components/common/LoadingSpinner'
+import { LoadingState } from '@/components/common/LoadingState'
 
 export default function SettingsPage() {
   const { data, isLoading } = useSettings()
@@ -52,8 +52,11 @@ export default function SettingsPage() {
 
   if (isLoading || !data) {
     return (
-      <div className="flex h-full items-center justify-center p-8">
-        <LoadingSpinner />
+      <div className="p-6 max-w-4xl mx-auto">
+        <LoadingState
+          label="Loading account settings..."
+          description="Checking student preferences and AI provider status."
+        />
       </div>
     )
   }

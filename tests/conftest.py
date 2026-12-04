@@ -13,6 +13,13 @@ if os.environ.get("RUN_LIVE_AI_TESTS") != "1":
     os.environ["GROQ_API_KEY"] = ""
     os.environ["NVIDIA_API_KEY"] = ""
 
+if os.environ.get("RUN_LIVE_SUPABASE_TESTS") != "1":
+    os.environ["NOVA_STUDY_FORCE_SQLITE"] = "1"
+    os.environ["SUPABASE_URL"] = ""
+    os.environ["SUPABASE_ANON_KEY"] = ""
+    os.environ["SUPABASE_SERVICE_ROLE_KEY"] = ""
+    os.environ["SUPABASE_DB_URL"] = ""
+
 os.environ["NOVA_STUDY_PASSWORD"] = ""
 
 project_root = Path(__file__).parent.parent

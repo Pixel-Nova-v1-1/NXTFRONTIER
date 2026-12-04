@@ -11,7 +11,7 @@ from loguru import logger
 from nova_study.ai.model_router import model_router
 from nova_study.ai.security import redact_secrets
 from nova_study.config import MAX_RETRIEVED_CHUNKS
-from nova_study.database.connection import db_fetch_all
+from nova_study.database.connection import _use_postgres, db_fetch_all, get_active_user_id
 
 
 @dataclass
@@ -58,10 +58,24 @@ async def retrieve_relevant_chunks(
     material_id: Optional[str] = None,
     limit: int = MAX_RETRIEVED_CHUNKS,
 ) -> List[RetrievedChunk]:
-    """Retrieve top relevant study chunks using hybrid BM25 + NumPy vector similarity."""
+    """Retrieve top relevant study chunks using Supabase pgvector (when active) or SQLite hybrid BM25 + vector."""
     limit = max(1, min(limit, 8))
     if not query or not query.strip():
         return []
+
+    if _use_postgres():
+        from services.supabase.client import is_supabase_configured
+
+        if is_supabase_configured():
+            from services.supabase.documents import retrieve_supabase_chunks
+
+            return await retrieve_supabase_chunks(
+                query,
+                user_id=get_active_user_id(),
+                subject_id=subject_id,
+                document_ids=[material_id] if material_id else None,
+                limit=limit,
+            )
 
     where_clauses = ["1=1"]
     params: list[str] = []

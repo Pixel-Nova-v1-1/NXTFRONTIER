@@ -9,13 +9,17 @@ export function useAuth() {
   const {
     isAuthenticated,
     isLoading,
+    user,
     login,
+    loginWithEmail,
+    signupWithEmail,
     logout,
     checkAuth,
     checkAuthRequired,
     error,
     hasHydrated,
     authRequired,
+    authMode,
   } = useAuthStore()
 
   useEffect(() => {
@@ -47,6 +51,28 @@ export function useAuth() {
     return success
   }
 
+  const handleLoginWithEmail = async (email: string, password: string) => {
+    const success = await loginWithEmail(email, password)
+    if (success) {
+      const redirectPath = sessionStorage.getItem('redirectAfterLogin')
+      if (redirectPath) {
+        sessionStorage.removeItem('redirectAfterLogin')
+        router.push(redirectPath)
+      } else {
+        router.push('/dashboard')
+      }
+    }
+    return success
+  }
+
+  const handleSignupWithEmail = async (email: string, password: string, displayName?: string) => {
+    const res = await signupWithEmail(email, password, displayName)
+    if (res.ok && !res.confirmationRequired) {
+      router.push('/dashboard')
+    }
+    return res
+  }
+
   const handleLogout = () => {
     logout()
     router.push('/login')
@@ -55,8 +81,12 @@ export function useAuth() {
   return {
     isAuthenticated,
     isLoading: isLoading || !hasHydrated,
+    user,
+    authMode,
     error,
     login: handleLogin,
+    loginWithEmail: handleLoginWithEmail,
+    signupWithEmail: handleSignupWithEmail,
     logout: handleLogout,
   }
 }

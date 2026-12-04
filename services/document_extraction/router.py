@@ -5,7 +5,7 @@ import io
 import re
 import time
 from pathlib import Path
-from typing import Literal, Optional
+from typing import Callable, Literal, Optional
 
 import numpy as np
 from loguru import logger
@@ -269,6 +269,7 @@ async def extract_and_normalize_document(
     *,
     document_id: Optional[str] = None,
     mode: ExtractionMode = "auto",
+    on_page_progress: Optional[Callable[[int, int, str], None]] = None,
 ) -> NormalizedDocument:
     """Extract and normalize any supported study file with intelligent PDF/image routing."""
     from nova_study.ingestion.extractors import (
@@ -300,6 +301,8 @@ async def extract_and_normalize_document(
         except Exception as exc:
             raise FileOperationError(f"Invalid or corrupted image '{path.name}': {exc}") from exc
 
+        if on_page_progress:
+            on_page_progress(0, 1, "Running OCR / AI document parsing on image")
         page, page_warnings = await extract_image_bytes_smart(
             raw_bytes,
             page_number=1,
@@ -307,6 +310,8 @@ async def extract_and_normalize_document(
             filename=path.name,
             mode=mode,
         )
+        if on_page_progress:
+            on_page_progress(1, 1, f"Completed image extraction ({page.extractor_used})")
         return NormalizedDocument(
             document_id=document_id,
             title=path.stem,
@@ -331,8 +336,11 @@ async def extract_and_normalize_document(
 
         pages: list[NormalizedPage] = []
         warnings: list[str] = []
+        total_pdf_pages = max(1, len(reader.pages))
 
         for idx, pdf_page in enumerate(reader.pages, start=1):
+            if on_page_progress:
+                on_page_progress(idx - 1, total_pdf_pages, f"Extracting PDF page {idx} of {total_pdf_pages}")
             native_text = (pdf_page.extract_text() or "").strip()
             if native_text and len(native_text) >= 25:
                 quality = validate_extraction_quality(
@@ -452,6 +460,8 @@ async def extract_and_normalize_document(
         )
 
     # 3. PPTX / DOCX / TXT / MD -> wrap existing proven extractors in NormalizedDocument
+    if on_page_progress:
+        on_page_progress(0, 1, f"native_{ext.lstrip('.')}_start")
     if ext == ".pptx":
         legacy = _extract_pptx(path)
     elif ext == ".ppt":
@@ -462,7 +472,10 @@ async def extract_and_normalize_document(
         legacy = _extract_text_or_markdown(path, ext)
 
     pages = []
+    total_segs = max(1, len(legacy.segments))
     for idx, seg in enumerate(legacy.segments, start=1):
+        if on_page_progress:
+            on_page_progress(idx, total_segs, f"native_{legacy.file_type}")
         pnum = seg.page_number or seg.slide_number or idx
         q = validate_extraction_quality(seg.text, page_number=pnum, document_id=document_id)
         pages.append(

@@ -20,9 +20,14 @@ export interface StudyMaterial {
   file_name: string
   file_type: string
   file_size: number
+  compressed_size?: number | null
   page_count: number
+  status?: string
   processing_status: 'pending' | 'processing' | 'completed' | 'failed'
   processing_error?: string | null
+  error_message?: string | null
+  extraction_method?: string | null
+  flagged_for_review?: boolean
   extracted_text?: string | null
   chunk_count?: number
   chunks?: MaterialChunk[]

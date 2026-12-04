@@ -114,4 +114,16 @@ MAX_RETRIEVED_CHUNKS = int(os.environ.get("MAX_RETRIEVED_CHUNKS", "5") or "5")
 # Upload size cap (MB)
 DEFAULT_MAX_UPLOAD_SIZE_MB = int(os.environ.get("NOVA_STUDY_MAX_UPLOAD_SIZE_MB", "50") or "50")
 
+# Supabase configuration (service role & DB URL are strictly backend-only)
+SUPABASE_URL = os.environ.get("SUPABASE_URL", "").strip().rstrip("/")
+SUPABASE_ANON_KEY = os.environ.get("SUPABASE_ANON_KEY", "").strip()
+SUPABASE_SERVICE_ROLE_KEY = os.environ.get("SUPABASE_SERVICE_ROLE_KEY", "").strip()
+SUPABASE_DB_URL = os.environ.get("SUPABASE_DB_URL", "").strip()
+SUPABASE_STORAGE_BUCKET = os.environ.get("SUPABASE_STORAGE_BUCKET", "user-documents").strip() or "user-documents"
+SUPABASE_ENABLE_COMPRESSION = (
+    os.environ.get("SUPABASE_ENABLE_COMPRESSION", "true").strip().lower() not in ("0", "false", "no")
+)
+SUPABASE_SIGNED_URL_TTL_SECONDS = int(os.environ.get("SUPABASE_SIGNED_URL_TTL_SECONDS", "300") or "300")
+SUPABASE_EMBEDDING_DIMENSION = int(os.environ.get("SUPABASE_EMBEDDING_DIMENSION", "3072") or "3072")
+
 DEFAULT_USER_ID = "student_default"
