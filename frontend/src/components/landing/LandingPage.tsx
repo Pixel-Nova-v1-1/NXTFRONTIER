@@ -1,6 +1,7 @@
 'use client'
 
 import { useEffect, useRef, useState } from 'react'
+import { preload } from 'react-dom'
 import Link from 'next/link'
 import { BookOpen, Brain, FileText, GitFork, GraduationCap, Zap } from 'lucide-react'
 import { MaskedScrollExpand } from './MaskedScrollExpand'
@@ -17,26 +18,13 @@ const STATS = [
 ]
 
 export function LandingPage() {
+  preload('/hero-poster.webp', { as: 'image', fetchPriority: 'high' })
   const [menuOpen, setMenuOpen] = useState(false)
   const statsRef = useRef<HTMLElement>(null)
-  const videoRef = useRef<HTMLVideoElement>(null)
   const [statDisplay, setStatDisplay] = useState<string[]>(
     STATS.map((s) => `${(0).toFixed(s.decimals)}${s.suffix}`)
   )
 
-  useEffect(() => {
-    const video = videoRef.current
-    if (!video || window.matchMedia('(prefers-reduced-motion: reduce)').matches) return
-
-    const timeout = window.setTimeout(() => {
-      const source = video.querySelector('source')
-      if (!source?.dataset.src) return
-      source.src = source.dataset.src
-      video.load()
-    }, 1500)
-
-    return () => window.clearTimeout(timeout)
-  }, [])
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -124,8 +112,8 @@ export function LandingPage() {
       <MaskedScrollExpand
         background={
           <div className="bg" aria-hidden="true">
-            <video ref={videoRef} className="bg-video" autoPlay muted loop playsInline preload="none">
-              <source data-src={HERO_VIDEO_URL} type="video/mp4" />
+            <video className="bg-video" poster="/hero-poster.webp" autoPlay muted loop playsInline preload="metadata">
+              <source src={HERO_VIDEO_URL} type="video/mp4" media="(prefers-reduced-motion: no-preference)" />
             </video>
           </div>
         }

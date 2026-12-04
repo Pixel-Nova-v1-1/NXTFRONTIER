@@ -63,6 +63,16 @@
   mix-blend-mode: screen;
 }
 
+/* Lift dark video frames with detail sampled from the hero itself. */
+.landing-shell .mask-glow::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: url('/hero-poster.webp') center / cover no-repeat;
+  transform: scaleY(-1);
+  opacity: .14;
+}
+
 .landing-shell .mask-portal {
   position: absolute;
   inset: 0;
@@ -81,15 +91,31 @@
   flex-direction: column;
   align-items: center;
   justify-content: center;
-  gap: 0.08em;
+  gap: 0.26em;
   font-family: var(--font-display);
   font-weight: 400;
-  font-size: clamp(68px, 20vw, 260px);
+  font-size: min(clamp(68px, 20vw, 245px), 34dvh);
   line-height: 0.88;
   letter-spacing: -0.04em;
   text-align: center;
   color: #ffffff;
   user-select: none;
+}
+
+.landing-shell .mask-nova,
+.landing-shell .mask-study {
+  height: .84em;
+  background: center / contain no-repeat;
+}
+
+.landing-shell .mask-nova {
+  aspect-ratio: 213 / 68;
+  background-image: url('/nova-pixels.svg');
+}
+
+.landing-shell .mask-study {
+  aspect-ratio: 268 / 68;
+  background-image: url('/study-pixels.svg');
 }
 
 .landing-shell .mask-pixel {

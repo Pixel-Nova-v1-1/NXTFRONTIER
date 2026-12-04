@@ -109,9 +109,9 @@ export function MaskedScrollExpand({ background, children }: MaskedScrollExpandP
       {/* Masked Heading Portal (mix-blend-mode: multiply punches video through white text + center pixel) */}
       <div ref={portalRef} className="mask-portal" aria-hidden="true">
         <div ref={wordRef} className="mask-word">
-          <span>NOVA</span>
+          <span className="mask-nova" />
           <span className="mask-pixel" />
-          <span>STUDY</span>
+          <span className="mask-study" />
         </div>
       </div>
     </div>
