@@ -14,48 +14,32 @@ export function ConnectionGuard({ children }: ConnectionGuardProps) {
   const pathname = usePathname()
   const isLanding = pathname === '/'
   const [error, setError] = useState<ConnectionError | null>(null)
-  const [isChecking, setIsChecking] = useState(!isLanding)
-  // Use a ref to track checking status to avoid dependency cycles
   const isCheckingRef = useRef(false)
 
-  const checkConnection = useCallback(async () => {
-    // Prevent re-entry if already checking
+  const checkConnection = useCallback(async (refresh = false) => {
     if (isCheckingRef.current) {
-       return
+      return
     }
-    
-    isCheckingRef.current = true
-    setIsChecking(true)
-    
-    setError(null)
 
-    // Reset config cache to force a fresh fetch
-    resetConfig()
+    isCheckingRef.current = true
 
     try {
+      if (refresh) resetConfig()
       const config = await getConfig()
 
-      // Check if database is offline
       if (config.dbStatus === 'offline') {
-        const dbError: ConnectionError = {
+        setError({
           type: 'database-offline',
           details: {
-            message: 'Database is offline', // Fallback message, UI will translate
+            message: 'Database is offline',
             attemptedUrl: config.apiUrl,
           },
-        }
-        setError(dbError)
-        isCheckingRef.current = false
-        setIsChecking(false)
+        })
         return
       }
 
-      // If we got here, connection is good
       setError(null)
-      isCheckingRef.current = false
-      setIsChecking(false)
     } catch (err) {
-      // API is unreachable
       const errorMessage = err instanceof Error ? err.message : 'Unknown error'
       const attemptedUrl =
         typeof window !== 'undefined'
@@ -65,36 +49,32 @@ export function ConnectionGuard({ children }: ConnectionGuardProps) {
       const apiError: ConnectionError = {
         type: 'api-unreachable',
         details: {
-          message: 'Unable to connect to API', // Fallback message
+          message: 'Unable to connect to API',
           technicalMessage: errorMessage,
           stack: err instanceof Error ? err.stack : undefined,
           attemptedUrl,
         },
       }
-      
       setError(apiError)
+    } finally {
       isCheckingRef.current = false
-      setIsChecking(false)
     }
   }, []) // Empty dependency array - stable callback
 
-  // Check connection on mount (skip on public landing page)
   useEffect(() => {
-    if (isLanding) {
-      setIsChecking(false)
-      setError(null)
-      return
-    }
-    checkConnection()
+    if (isLanding) return
+    const timeout = window.setTimeout(() => {
+      void checkConnection()
+    }, 0)
+    return () => window.clearTimeout(timeout)
   }, [checkConnection, isLanding])
 
-  // Add keyboard shortcut for retry (R key)
   useEffect(() => {
     if (isLanding) return
     const handleKeyPress = (e: KeyboardEvent) => {
       if (error && (e.key === 'r' || e.key === 'R')) {
         e.preventDefault()
-        checkConnection()
+        void checkConnection(true)
       }
     }
 
@@ -106,16 +86,16 @@ export function ConnectionGuard({ children }: ConnectionGuardProps) {
     return <>{children}</>
   }
 
-  // Show overlay if there's an error
   if (error) {
-    return <ConnectionErrorOverlay error={error} onRetry={checkConnection} />
+    return (
+      <ConnectionErrorOverlay
+        error={error}
+        onRetry={() => {
+          void checkConnection(true)
+        }}
+      />
+    )
   }
 
-  // Show nothing while checking (prevents flash of content)
-  if (isChecking) {
-    return null
-  }
-
-  // Render children if connection is good
   return <>{children}</>
 }

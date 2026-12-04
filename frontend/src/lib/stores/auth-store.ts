@@ -5,8 +5,11 @@ import apiClient from '@/lib/api/client'
 import { getApiUrl } from '@/lib/config'
 import { getSupabaseBrowserClient } from '@/lib/supabase'
 import { formatApiError } from '@/lib/utils/error-handler'
+<<<<<<< Updated upstream
 import { setAuthToken } from '@/lib/auth-token'
 import type { SupabaseClient } from '@supabase/supabase-js'
+=======
+>>>>>>> Stashed changes
 
 export type AuthMode = 'supabase' | 'password' | 'none'
 
@@ -15,6 +18,8 @@ export interface AuthUser {
   email?: string | null
   display_name?: string | null
 }
+
+let authStatusRequest: Promise<boolean> | null = null
 
 interface AuthState {
   isAuthenticated: boolean
@@ -62,36 +67,46 @@ export const useAuthStore = create<AuthState>()(
         set({ hasHydrated: state })
       },
 
-      checkAuthRequired: async () => {
-        try {
-          const response = await apiClient.get<{
-            auth_enabled?: boolean
-            auth_mode?: AuthMode
-          }>('/auth/status', {
-            headers: { 'Cache-Control': 'no-store' },
-          })
+      checkAuthRequired: () => {
+        if (authStatusRequest) return authStatusRequest
 
-          const required = response.data.auth_enabled || false
-          const mode: AuthMode = response.data.auth_mode || (required ? 'password' : 'none')
-          set({ authRequired: required, authMode: mode })
-
-          if (!required) {
-            set({ isAuthenticated: true, token: 'not-required' })
-          }
-
-          return required
-        } catch (error) {
-          console.error('Failed to check auth status:', error)
-          if (axios.isAxiosError(error) && !error.response) {
-            set({
-              error: 'Unable to connect to server. Please check if the API is running.',
-              authRequired: null,
+        const request = (async () => {
+          try {
+            const response = await apiClient.get<{
+              auth_enabled?: boolean
+              auth_mode?: AuthMode
+            }>('/auth/status', {
+              headers: { 'Cache-Control': 'no-store' },
             })
-          } else {
-            set({ authRequired: true })
+
+            const required = response.data.auth_enabled || false
+            const mode: AuthMode = response.data.auth_mode || (required ? 'password' : 'none')
+            set({ authRequired: required, authMode: mode })
+
+            if (!required) {
+              set({ isAuthenticated: true, token: 'not-required' })
+            }
+
+            return required
+          } catch (error) {
+            console.error('Failed to check auth status:', error)
+            if (axios.isAxiosError(error) && !error.response) {
+              set({
+                error: 'Unable to connect to server. Please check if the API is running.',
+                authRequired: null,
+              })
+            } else {
+              set({ authRequired: true })
+            }
+            throw error
           }
-          throw error
-        }
+        })()
+
+        const sharedRequest = request.finally(() => {
+          if (authStatusRequest === sharedRequest) authStatusRequest = null
+        })
+        authStatusRequest = sharedRequest
+        return sharedRequest
       },
 
       loginWithEmail: async (email: string, password: string) => {

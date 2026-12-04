@@ -2,8 +2,12 @@
 
 import { useEffect, useRef, useState } from 'react'
 import Link from 'next/link'
+import { BookOpen, Brain, FileText, GitFork, GraduationCap, Zap } from 'lucide-react'
 import { MaskedScrollExpand } from './MaskedScrollExpand'
 import './landing.css'
+
+const HERO_VIDEO_URL =
+  'https://d8j0ntlcm91z4.cloudfront.net/user_38xzZboKViGWJOttwIXH07lWA1P/hf_20260809_012548_ef22562c-c0ae-4816-ad9d-f8922af4e6a7.mp4'
 
 const STATS = [
   { icon: '<', target: 4, suffix: '', decimals: 0, label: 'File Formats (PDF, DOCX, PPTX, MD)' },
@@ -15,9 +19,24 @@ const STATS = [
 export function LandingPage() {
   const [menuOpen, setMenuOpen] = useState(false)
   const statsRef = useRef<HTMLElement>(null)
+  const videoRef = useRef<HTMLVideoElement>(null)
   const [statDisplay, setStatDisplay] = useState<string[]>(
     STATS.map((s) => `${(0).toFixed(s.decimals)}${s.suffix}`)
   )
+
+  useEffect(() => {
+    const video = videoRef.current
+    if (!video || window.matchMedia('(prefers-reduced-motion: reduce)').matches) return
+
+    const timeout = window.setTimeout(() => {
+      const source = video.querySelector('source')
+      if (!source?.dataset.src) return
+      source.src = source.dataset.src
+      video.load()
+    }, 1500)
+
+    return () => window.clearTimeout(timeout)
+  }, [])
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -105,11 +124,8 @@ export function LandingPage() {
       <MaskedScrollExpand
         background={
           <div className="bg" aria-hidden="true">
-            <video className="bg-video" autoPlay muted loop playsInline>
-              <source
-                src="https://d8j0ntlcm91z4.cloudfront.net/user_38xzZboKViGWJOttwIXH07lWA1P/hf_20260809_012548_ef22562c-c0ae-4816-ad9d-f8922af4e6a7.mp4"
-                type="video/mp4"
-              />
+            <video ref={videoRef} className="bg-video" autoPlay muted loop playsInline preload="none">
+              <source data-src={HERO_VIDEO_URL} type="video/mp4" />
             </video>
           </div>
         }
@@ -159,17 +175,17 @@ export function LandingPage() {
               <div className="trust-avatars" aria-hidden="true">
                 <span className="trust-avatar a1">
                   <span className="trust-avatar-inner">
-                    <i className="fa-solid fa-brain" />
+                    <Brain size="1em" strokeWidth={2} />
                   </span>
                 </span>
                 <span className="trust-avatar a2">
                   <span className="trust-avatar-inner">
-                    <i className="fa-solid fa-book-open" />
+                    <BookOpen size="1em" strokeWidth={2} />
                   </span>
                 </span>
                 <span className="trust-avatar a3">
                   <span className="trust-avatar-inner">
-                    <i className="fa-solid fa-graduation-cap" />
+                    <GraduationCap size="1em" strokeWidth={2} />
                   </span>
                 </span>
               </div>
@@ -224,7 +240,7 @@ export function LandingPage() {
             <article className="pillar-card">
               <span className="pillar-icon" aria-hidden="true">
                 <span className="pillar-icon-inner">
-                  <i className="fa-solid fa-file-lines" />
+                  <FileText size={14} strokeWidth={2} />
                 </span>
               </span>
               <h3 className="pillar-title">Upload &amp; Index</h3>
@@ -237,7 +253,7 @@ export function LandingPage() {
             <article className="pillar-card">
               <span className="pillar-icon" aria-hidden="true">
                 <span className="pillar-icon-inner">
-                  <i className="fa-solid fa-diagram-project" />
+                  <GitFork size={14} strokeWidth={2} />
                 </span>
               </span>
               <h3 className="pillar-title">Knowledge Map</h3>
@@ -250,7 +266,7 @@ export function LandingPage() {
             <article className="pillar-card">
               <span className="pillar-icon" aria-hidden="true">
                 <span className="pillar-icon-inner">
-                  <i className="fa-solid fa-bolt" />
+                  <Zap size={14} strokeWidth={2} />
                 </span>
               </span>
               <h3 className="pillar-title">Adaptive Quizzes &amp; Tutor</h3>

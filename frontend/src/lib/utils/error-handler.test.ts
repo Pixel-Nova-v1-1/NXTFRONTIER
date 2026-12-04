@@ -8,6 +8,21 @@ describe('formatApiError', () => {
     ).toBe('Subject not found')
   })
 
+  it('formats FastAPI validation details without exposing input values', () => {
+    expect(
+      formatApiError({
+        detail: [
+          { type: 'missing', loc: ['body', 'email'], msg: 'Field required', input: { password: 'secret' } },
+          { type: 'string_too_short', loc: ['body', 'password'], msg: 'Password is too short' },
+        ],
+      })
+    ).toBe('Field required; Password is too short')
+  })
+
+  it('uses the supplied fallback when the error has no readable detail', () => {
+    expect(formatApiError({ detail: [{ type: 'missing' }] }, 'Sign up failed.')).toBe('Sign up failed.')
+  })
+
   it('returns fallback for unknown error', () => {
     expect(formatApiError({})).toBe('An unexpected error occurred')
   })
