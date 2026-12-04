@@ -304,7 +304,6 @@ ALTER TABLE study_materials ADD COLUMN flagged_for_review INTEGER NOT NULL DEFAU
 """
 
 MIGRATION_4_SQL = """
-<<<<<<< Updated upstream
 CREATE TABLE IF NOT EXISTS mind_maps (
     id TEXT PRIMARY KEY,
     user_id TEXT NOT NULL DEFAULT 'student_default',
@@ -325,7 +324,7 @@ CREATE TABLE IF NOT EXISTS mind_maps (
 );
 
 CREATE INDEX IF NOT EXISTS idx_mind_maps_subject ON mind_maps(subject_id, updated_at);
-=======
+
 CREATE TABLE IF NOT EXISTS classroom_tokens (
     id TEXT PRIMARY KEY CHECK (id = 'default'),
     encrypted_token TEXT NOT NULL,
@@ -360,7 +359,6 @@ CREATE TABLE IF NOT EXISTS classroom_import_attachments (
         REFERENCES classroom_imports(coursework_id, subject_id) ON DELETE CASCADE,
     FOREIGN KEY (material_id) REFERENCES study_materials(id) ON DELETE CASCADE
 );
->>>>>>> Stashed changes
 """
 
 MIGRATIONS: list[tuple[int, str]] = [
@@ -368,10 +366,7 @@ MIGRATIONS: list[tuple[int, str]] = [
     (2, MIGRATION_2_SQL),
     (3, MIGRATION_3_SQL),
     (4, MIGRATION_4_SQL),
-<<<<<<< Updated upstream
-=======
     (5, MIGRATION_5_SQL),
->>>>>>> Stashed changes
 ]
 
 

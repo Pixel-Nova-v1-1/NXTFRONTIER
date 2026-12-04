@@ -8,11 +8,8 @@ import {
   CheckSquare,
   Compass,
   FileText,
-<<<<<<< Updated upstream
   GitFork,
-=======
   GraduationCap,
->>>>>>> Stashed changes
   History,
   LayoutDashboard,
   LogOut,

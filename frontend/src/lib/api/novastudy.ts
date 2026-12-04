@@ -257,7 +257,6 @@ export const novaApi = {
     return data
   },
 
-<<<<<<< Updated upstream
   // NotebookLM-style Mind Maps
   listMindMaps: async (subjectId?: string, materialId?: string): Promise<MindMapSummary[]> => {
     const { data } = await apiClient.get('/mind-maps', {
@@ -286,7 +285,9 @@ export const novaApi = {
   },
   deleteMindMap: async (id: string) => {
     const { data } = await apiClient.delete(`/mind-maps/${id}`)
-=======
+    return data
+  },
+
   // Google Classroom
   getClassroomStatus: async (): Promise<ClassroomStatus> => {
     const { data } = await apiClient.get('/classroom/status')
@@ -320,7 +321,6 @@ export const novaApi = {
     subject_id: string
   }): Promise<ClassroomImportResponse> => {
     const { data } = await apiClient.post('/classroom/import', payload)
->>>>>>> Stashed changes
     return data
   },
 }

@@ -314,7 +314,6 @@ export interface SettingsData {
   }
 }
 
-<<<<<<< Updated upstream
 export interface MindMapNode {
   id: string
   label: string
@@ -344,7 +343,8 @@ export interface MindMapSummary {
 
 export interface MindMapDetail extends MindMapSummary {
   root_node: MindMapNode
-=======
+}
+
 export interface ClassroomStatus {
   configured: boolean
   connected: boolean
@@ -390,5 +390,4 @@ export interface ClassroomImportResponse {
       | 'updated_at'
     >
   >
->>>>>>> Stashed changes
 }
