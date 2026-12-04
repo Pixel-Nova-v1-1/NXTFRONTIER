@@ -6,6 +6,7 @@ import { getApiUrl } from '@/lib/config'
 import { getSupabaseBrowserClient } from '@/lib/supabase'
 import { formatApiError } from '@/lib/utils/error-handler'
 import { setAuthToken } from '@/lib/auth-token'
+import { queryClient } from '@/lib/api/query-client'
 import type { SupabaseClient } from '@supabase/supabase-js'
 
 export type AuthMode = 'supabase' | 'password' | 'none'
@@ -270,6 +271,7 @@ export const useAuthStore = create<AuthState>()(
       },
 
       logout: async () => {
+        queryClient.clear()
         set({
           isAuthenticated: false,
           token: null,

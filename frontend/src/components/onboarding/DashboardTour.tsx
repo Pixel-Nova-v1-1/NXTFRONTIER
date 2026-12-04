@@ -98,11 +98,8 @@ export function DashboardTour({ userKey, ready }: DashboardTourProps) {
     if (!ready || !userKey || typeof window === 'undefined') return
     const done = localStorage.getItem(storageKey)
     if (done !== 'true') {
-      const raf = requestAnimationFrame(() => {
-        const timer = setTimeout(() => setActive(true), 150)
-        return () => clearTimeout(timer)
-      })
-      return () => cancelAnimationFrame(raf)
+      const timer = setTimeout(() => setActive(true), 250)
+      return () => clearTimeout(timer)
     }
   }, [ready, userKey, storageKey])
 
