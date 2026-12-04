@@ -5,6 +5,7 @@ from typing import Any, Awaitable, Callable, Dict, Optional
 from nova_study.ai.base import AIRequest, ComplexityTier, TaskType
 from nova_study.ai.model_router import model_router
 from nova_study.ai.prompt_registry import TUTOR_SYSTEM_PROMPT, build_concept_explanation_prompt
+from nova_study.ai.tutor_context import fetch_recent_tutor_context
 from nova_study.database.connection import (
     db_execute,
     db_fetch_all,
@@ -148,6 +149,7 @@ async def tool_generate_quiz(
         difficulty=difficulty,
         num_questions=num_questions,
         question_types=question_types,
+        user_id=get_active_user_id(),
     )
 
 
@@ -233,7 +235,18 @@ async def tool_get_student_mastery(
         """,
         tuple(params),
     )
-    return {"concepts": rows, "count": len(rows)}
+    tutor_ctx = await fetch_recent_tutor_context(
+        user_id=uid,
+        subject_id=subject_id,
+        session_limit=4,
+        turn_limit=8,
+    )
+    return {
+        "concepts": rows,
+        "count": len(rows),
+        "recent_tutor_discussions": tutor_ctx["student_questions"],
+        "tutor_context_summary": tutor_ctx["formatted_context"],
+    }
 
 
 async def tool_identify_knowledge_gaps(
@@ -241,8 +254,19 @@ async def tool_identify_knowledge_gaps(
     subject_id: Optional[str] = None,
 ) -> dict[str, Any]:
     """Identify weak concepts, weak prerequisites, and under-assessed topics."""
-    gaps = await detect_knowledge_gaps(subject_id=subject_id, user_id=get_active_user_id())
-    return {"gaps": gaps, "count": len(gaps)}
+    uid = get_active_user_id()
+    gaps = await detect_knowledge_gaps(subject_id=subject_id, user_id=uid)
+    tutor_ctx = await fetch_recent_tutor_context(
+        user_id=uid,
+        subject_id=subject_id,
+        session_limit=4,
+        turn_limit=6,
+    )
+    return {
+        "gaps": gaps,
+        "count": len(gaps),
+        "recent_tutor_discussions": tutor_ctx["student_questions"],
+    }
 
 
 async def tool_get_prerequisites(
@@ -297,10 +321,21 @@ async def tool_recommend_learning_activity(
     limit: int = 5,
 ) -> dict[str, Any]:
     """Recommend next adaptive learning activities with explanations."""
+    uid = get_active_user_id()
     recs = await generate_learning_recommendations(
-        subject_id=subject_id, user_id=get_active_user_id(), limit=min(10, max(1, int(limit))), persist=True
+        subject_id=subject_id, user_id=uid, limit=min(10, max(1, int(limit))), persist=True
     )
-    return {"recommendations": recs, "count": len(recs)}
+    tutor_ctx = await fetch_recent_tutor_context(
+        user_id=uid,
+        subject_id=subject_id,
+        session_limit=3,
+        turn_limit=6,
+    )
+    return {
+        "recommendations": recs,
+        "count": len(recs),
+        "recent_tutor_discussions": tutor_ctx["student_questions"],
+    }
 
 
 async def tool_update_learning_progress(

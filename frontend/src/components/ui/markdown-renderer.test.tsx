@@ -24,6 +24,15 @@ describe('MarkdownRenderer', () => {
     expect(container.querySelector('strong')?.textContent).toBe('bold')
   })
 
+  it('normalizes literal escaped newlines into paragraphs and bullet lists without breaking code or LaTeX', () => {
+    const raw =
+      '**Computational Models in AI**\\n\\n- **Definition**: Uses learned patterns.\\n- **Math check**: $a \\neq b$ and $\\nabla f$\\n\\n```python\\ns = "keep\\\\ninside"\\n```'
+    const { container } = render(<MarkdownRenderer>{raw}</MarkdownRenderer>)
+    expect(container.textContent).not.toContain('\\n- **Definition**')
+    expect(container.querySelectorAll('ul > li').length).toBe(2)
+    expect(container.textContent).toContain('keep\\\\ninside')
+  })
+
   it('highlights fenced code blocks for registered languages', () => {
     const { container } = render(
       <MarkdownRenderer>{'```python\ndef hello():\n    return 42\n```'}</MarkdownRenderer>

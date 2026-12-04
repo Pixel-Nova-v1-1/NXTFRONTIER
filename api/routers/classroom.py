@@ -5,6 +5,7 @@ import ctypes
 import hashlib
 import json
 import os
+import re
 import secrets
 import sys
 from datetime import datetime, timedelta, timezone
@@ -21,6 +22,7 @@ from pydantic import BaseModel
 from api.middleware import get_max_upload_size_bytes
 from nova_study.config import UPLOADS_FOLDER
 from nova_study.database.connection import (
+    _use_postgres,
     db_connection,
     db_execute,
     db_fetch_all,
@@ -233,7 +235,12 @@ def _decrypt_token(encrypted_token: str) -> dict[str, Any]:
     return token
 
 
-async def _save_token(token: dict[str, Any]) -> None:
+def _token_row_id(user_id: str | None = None) -> str:
+    return (user_id or get_active_user_id()) if _use_postgres() else TOKEN_ID
+
+
+async def _save_token(token: dict[str, Any], *, user_id: str | None = None) -> None:
+    row_id = _token_row_id(user_id)
     await db_execute(
         """
         INSERT INTO classroom_tokens (id, encrypted_token, updated_at)
@@ -242,13 +249,13 @@ async def _save_token(token: dict[str, Any]) -> None:
             encrypted_token = excluded.encrypted_token,
             updated_at = excluded.updated_at
         """,
-        (TOKEN_ID, _encrypt_token(token), now_iso()),
+        (row_id, _encrypt_token(token), now_iso()),
     )
 
 
 async def _load_token() -> dict[str, Any]:
     row = await db_fetch_one(
-        "SELECT encrypted_token FROM classroom_tokens WHERE id = ?", (TOKEN_ID,)
+        "SELECT encrypted_token FROM classroom_tokens WHERE id = ?", (_token_row_id(),)
     )
     if not row:
         raise HTTPException(status_code=401, detail="Connect a Google Classroom account first.")
@@ -287,16 +294,17 @@ async def _token_request(payload: dict[str, str]) -> dict[str, Any]:
 
 
 async def _refresh_access_token(token: dict[str, Any]) -> dict[str, Any]:
+    row_id = _token_row_id()
     refresh_token = token.get("refresh_token")
     if not isinstance(refresh_token, str) or not refresh_token:
-        await db_execute("DELETE FROM classroom_tokens WHERE id = ?", (TOKEN_ID,))
+        await db_execute("DELETE FROM classroom_tokens WHERE id = ?", (row_id,))
         raise ConfigurationError("Google Classroom authorization expired. Connect your account again.")
     try:
         refreshed = await _token_request(
             {"grant_type": "refresh_token", "refresh_token": refresh_token}
         )
     except ConfigurationError as exc:
-        await db_execute("DELETE FROM classroom_tokens WHERE id = ?", (TOKEN_ID,))
+        await db_execute("DELETE FROM classroom_tokens WHERE id = ?", (row_id,))
         raise ConfigurationError("Google Classroom authorization expired. Connect your account again.") from exc
     refreshed["refresh_token"] = refreshed.get("refresh_token") or refresh_token
     await _save_token(refreshed)
@@ -544,7 +552,7 @@ def _frontend_redirect(result: str) -> RedirectResponse:
 @router.get("/status")
 async def classroom_status():
     token = await db_fetch_one(
-        "SELECT updated_at FROM classroom_tokens WHERE id = ?", (TOKEN_ID,)
+        "SELECT updated_at FROM classroom_tokens WHERE id = ?", (_token_row_id(),)
     )
     return {
         "configured": _is_configured(),
@@ -562,13 +570,21 @@ async def start_oauth():
     state = secrets.token_urlsafe(32)
     state_hash = hashlib.sha256(state.encode()).hexdigest()
     cutoff = (datetime.now(timezone.utc) - OAUTH_STATE_TTL).isoformat()
-    async with db_connection() as conn:
-        await conn.execute("DELETE FROM classroom_oauth_states WHERE created_at < ?", (cutoff,))
-        await conn.execute(
-            "INSERT INTO classroom_oauth_states (state_hash, created_at) VALUES (?, ?)",
-            (state_hash, now_iso()),
+    if _use_postgres():
+        uid = get_active_user_id()
+        await db_execute("DELETE FROM classroom_oauth_states WHERE created_at < ?", (cutoff,))
+        await db_execute(
+            "INSERT INTO classroom_oauth_states (state_hash, user_id, created_at) VALUES (?, ?, ?)",
+            (state_hash, uid, now_iso()),
         )
-        await conn.commit()
+    else:
+        async with db_connection() as conn:
+            await conn.execute("DELETE FROM classroom_oauth_states WHERE created_at < ?", (cutoff,))
+            await conn.execute(
+                "INSERT INTO classroom_oauth_states (state_hash, created_at) VALUES (?, ?)",
+                (state_hash, now_iso()),
+            )
+            await conn.commit()
     authorization_url = GOOGLE_AUTH_URL + "?" + urlencode(
         {
             "client_id": _client_id(),
@@ -594,13 +610,31 @@ async def oauth_callback(
         return _frontend_redirect("error")
     state_hash = hashlib.sha256(state.encode()).hexdigest()
     cutoff = (datetime.now(timezone.utc) - OAUTH_STATE_TTL).isoformat()
-    async with db_connection() as conn:
-        cursor = await conn.execute(
-            "DELETE FROM classroom_oauth_states WHERE state_hash = ? AND created_at >= ?",
-            (state_hash, cutoff),
-        )
-        await conn.commit()
-        valid_state = cursor.rowcount == 1
+    state_user_id: str | None = None
+    if _use_postgres():
+        from services.supabase.client import get_pg_pool
+
+        pool = await get_pg_pool()
+        async with pool.connection() as conn:
+            async with conn.cursor() as cur:
+                await cur.execute(
+                    "DELETE FROM public.classroom_oauth_states "
+                    "WHERE state_hash = %s AND created_at >= %s RETURNING user_id",
+                    (state_hash, cutoff),
+                )
+                row = await cur.fetchone()
+            await conn.commit()
+        valid_state = row is not None
+        if row:
+            state_user_id = str(row.get("user_id") or "") or None
+    else:
+        async with db_connection() as conn:
+            cursor = await conn.execute(
+                "DELETE FROM classroom_oauth_states WHERE state_hash = ? AND created_at >= ?",
+                (state_hash, cutoff),
+            )
+            await conn.commit()
+            valid_state = cursor.rowcount == 1
     if not valid_state:
         return _frontend_redirect("invalid_state")
     if error or not code:
@@ -616,13 +650,13 @@ async def oauth_callback(
     except (ConfigurationError, ExternalServiceError) as exc:
         logger.warning(f"Google Classroom OAuth callback failed: {exc}")
         return _frontend_redirect("error")
-    await _save_token(token)
+    await _save_token(token, user_id=state_user_id)
     return _frontend_redirect("connected")
 
 
 @router.delete("/connection")
 async def disconnect_classroom():
-    await db_execute("DELETE FROM classroom_tokens WHERE id = ?", (TOKEN_ID,))
+    await db_execute("DELETE FROM classroom_tokens WHERE id = ?", (_token_row_id(),))
     return {"disconnected": True}
 
 
@@ -755,40 +789,75 @@ async def import_coursework(
         )
         raise NotFoundError(f"Subject '{payload.subject_id}' not found")
 
-    existing = await db_fetch_one(
-        """
-        SELECT m.id, m.subject_id, m.title, m.file_name, m.file_type, m.file_size,
-               m.page_count, m.processing_status, m.processing_error, m.created_at, m.updated_at
-        FROM classroom_imports i
-        JOIN study_materials m ON m.id = i.material_id
-        WHERE i.coursework_id = ? AND i.subject_id = ?
-        """,
-        (payload.coursework_id, payload.subject_id),
-    )
-    if existing:
-        attachments = await db_fetch_all(
+    if _use_postgres():
+        from services.supabase.documents import (
+            create_and_upload_document,
+            get_user_document,
+            process_supabase_document,
+        )
+
+        existing_imp = await db_fetch_one(
+            "SELECT document_id FROM public.classroom_imports WHERE coursework_id = ? AND subject_id = ?",
+            (payload.coursework_id, payload.subject_id),
+        )
+        if existing_imp:
+            existing_doc = await get_user_document(str(existing_imp["document_id"]), user_id=uid)
+            att_rows = await db_fetch_all(
+                "SELECT document_id FROM public.classroom_import_attachments "
+                "WHERE coursework_id = ? AND subject_id = ?",
+                (payload.coursework_id, payload.subject_id),
+            )
+            att_docs = [
+                await get_user_document(str(r["document_id"]), user_id=uid)
+                for r in att_rows
+            ]
+            _emit_import(
+                lifecycle="completed",
+                percent=100.0,
+                stage="completed",
+                stage_label="Already imported",
+                description="Coursework and attachments were already linked to this subject.",
+            )
+            return {
+                "already_imported": True,
+                "imported_materials": [existing_doc, *att_docs],
+                "imported_attachment_count": len(att_docs),
+            }
+    else:
+        existing = await db_fetch_one(
             """
             SELECT m.id, m.subject_id, m.title, m.file_name, m.file_type, m.file_size,
                    m.page_count, m.processing_status, m.processing_error, m.created_at, m.updated_at
-            FROM classroom_import_attachments a
-            JOIN study_materials m ON m.id = a.material_id
-            WHERE a.coursework_id = ? AND a.subject_id = ?
-            ORDER BY m.created_at
+            FROM classroom_imports i
+            JOIN study_materials m ON m.id = i.material_id
+            WHERE i.coursework_id = ? AND i.subject_id = ?
             """,
             (payload.coursework_id, payload.subject_id),
         )
-        _emit_import(
-            lifecycle="completed",
-            percent=100.0,
-            stage="completed",
-            stage_label="Already imported",
-            description="Coursework and attachments were already linked to this subject.",
-        )
-        return {
-            "already_imported": True,
-            "imported_materials": [existing, *attachments],
-            "imported_attachment_count": len(attachments),
-        }
+        if existing:
+            attachments = await db_fetch_all(
+                """
+                SELECT m.id, m.subject_id, m.title, m.file_name, m.file_type, m.file_size,
+                       m.page_count, m.processing_status, m.processing_error, m.created_at, m.updated_at
+                FROM classroom_import_attachments a
+                JOIN study_materials m ON m.id = a.material_id
+                WHERE a.coursework_id = ? AND a.subject_id = ?
+                ORDER BY m.created_at
+                """,
+                (payload.coursework_id, payload.subject_id),
+            )
+            _emit_import(
+                lifecycle="completed",
+                percent=100.0,
+                stage="completed",
+                stage_label="Already imported",
+                description="Coursework and attachments were already linked to this subject.",
+            )
+            return {
+                "already_imported": True,
+                "imported_materials": [existing, *attachments],
+                "imported_attachment_count": len(attachments),
+            }
 
     _emit_import(
         lifecycle="processing",
@@ -851,6 +920,70 @@ async def import_coursework(
                 "drive_file_id": attachment["drive_file_id"],
             }
         )
+
+    if _use_postgres():
+        from services.supabase.documents import (
+            create_and_upload_document,
+            process_supabase_document,
+        )
+
+        imported_docs: list[dict[str, Any]] = []
+        for item in content_items:
+            ext = item["file_type"]
+            mime_guess = "application/pdf" if ext == "pdf" else "text/plain"
+            safe_slug = re.sub(r"[^a-zA-Z0-9._-]+", "_", item["title"])[:60] or "classroom_note"
+            doc, is_dup = await create_and_upload_document(
+                user_id=uid,
+                subject_id=payload.subject_id,
+                title=item["title"],
+                raw_bytes=item["content"],
+                original_filename=f"{safe_slug}.{ext}",
+                declared_mime=mime_guess,
+            )
+            imported_docs.append({**doc, "drive_file_id": item["drive_file_id"]})
+            if not is_dup:
+                background_tasks.add_task(
+                    process_supabase_document,
+                    document_id=doc["id"],
+                    user_id=uid,
+                    raw_bytes=item["content"],
+                    extraction_mode="auto",
+                )
+
+        note_doc = imported_docs[0]
+        await db_execute(
+            """
+            INSERT INTO public.classroom_imports (
+                course_id, coursework_id, subject_id, document_id, imported_at
+            ) VALUES (?, ?, ?, ?::uuid, ?)
+            ON CONFLICT (coursework_id, subject_id) DO NOTHING
+            """,
+            (payload.course_id, payload.coursework_id, payload.subject_id, note_doc["id"], now),
+        )
+        for doc in imported_docs[1:]:
+            await db_execute(
+                """
+                INSERT INTO public.classroom_import_attachments (
+                    coursework_id, subject_id, drive_file_id, document_id
+                ) VALUES (?, ?, ?, ?::uuid)
+                ON CONFLICT (coursework_id, subject_id, drive_file_id) DO NOTHING
+                """,
+                (payload.coursework_id, payload.subject_id, doc["drive_file_id"], doc["id"]),
+            )
+        _emit_import(
+            lifecycle="completed",
+            percent=100.0,
+            stage="completed",
+            stage_label="Import complete",
+            description=f"Imported {len(imported_docs)} item(s). Background indexing started.",
+        )
+        return {
+            "already_imported": False,
+            "imported_materials": [
+                {k: v for k, v in d.items() if k != "drive_file_id"} for d in imported_docs
+            ],
+            "imported_attachment_count": len(drive_attachments),
+        }
 
     imported_materials: list[dict[str, Any]] = []
     for item in content_items:

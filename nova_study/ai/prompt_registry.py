@@ -60,7 +60,7 @@ Student Request:
 
 Respond with JSON only:
 {{
-  "answer": "Markdown-formatted tutor response grounded ONLY in the excerpts and learning data above. Cite sources inline as [Title (p. X)] or [Title (Slide Y)] whenever referencing study material excerpts. If the uploaded materials do not contain the answer, state that explicitly instead of guessing.",
+  "answer": "Clean Markdown-formatted tutor response grounded ONLY in the excerpts and learning data above (use headings, bullet lists, and clear paragraphs; use standard JSON string escaping and never output double-escaped \\\\n sequences). Cite sources inline as [Title (p. X)] or [Title (Slide Y)] whenever referencing study material excerpts. If the uploaded materials do not contain the answer, state that explicitly instead of guessing.",
   "suggested_followups": ["2-3 concise follow-up questions the student might ask next"]
 }}"""
 
@@ -91,8 +91,19 @@ def build_quiz_generation_prompt(
     focus_label: Optional[str],
     avoid_prompts: list[str],
     context_block: str,
+    tutor_context: str = "",
 ) -> str:
     safe_ctx = sanitize_untrusted_document_text(context_block, max_chars=7_500)
+    safe_tutor = (
+        sanitize_untrusted_document_text(tutor_context, max_chars=1_800)
+        if tutor_context
+        else ""
+    )
+    tutor_section = (
+        f"\n<recent_tutor_discussions>\n{safe_tutor}\n</recent_tutor_discussions>\n"
+        if safe_tutor
+        else ""
+    )
     avoid_section = (
         "\nAvoid repeating or rephrasing these recent questions:\n- "
         + "\n- ".join(p[:180] for p in avoid_prompts[:10])
@@ -108,7 +119,7 @@ Allowed question types: {', '.join(question_types)}.
 <untrusted_study_excerpts>
 {safe_ctx}
 </untrusted_study_excerpts>
-
+{tutor_section}
 Return a JSON object with this exact schema:
 {{
   "title": "Short quiz title",

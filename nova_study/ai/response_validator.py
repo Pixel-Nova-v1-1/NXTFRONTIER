@@ -82,16 +82,48 @@ def parse_json_strict(raw: str) -> Any:
         raise IncompleteGenerationError("Model returned non-JSON output when structured JSON was required.")
 
 
+_FENCE_OR_MATH_RE = re.compile(r"(```[\s\S]*?```|\$\$[\s\S]*?\$\$|\$[^\n$]+\$)")
+_ESCAPED_NEWLINE_RE = re.compile(
+    r"\\r\\n|(?<![:\\])\\n(?!(?:eq|e|ot|abla|u|i|ewline|atural|less|gtr|sim|leq|geq|mid|subset|supset|in|parallel|vdash|vDash|exists|forall)\b)"
+)
+
+
+def normalize_ai_markdown(text: str) -> str:
+    """Unescape literal \\n sequences emitted by LLMs while preserving code and LaTeX math."""
+    if not text or ("\\n" not in text and "\\r" not in text):
+        return (text or "").strip()
+
+    parts = _FENCE_OR_MATH_RE.split(text)
+    for idx in range(0, len(parts), 2):
+        segment = parts[idx]
+        # Iteratively unescape pairs like \n\n -> \n + \n cleanly
+        segment = _ESCAPED_NEWLINE_RE.sub("\n", segment)
+        segment = _ESCAPED_NEWLINE_RE.sub("\n", segment)
+        parts[idx] = segment
+
+    normalized = "".join(parts)
+    normalized = re.sub(r"\n{3,}", "\n\n", normalized)
+    return normalized.strip()
+
+
 def validate_tutor_payload(data: Any) -> TutorSynthesisSchema:
     try:
-        return TutorSynthesisSchema.model_validate(data)
+        validated = TutorSynthesisSchema.model_validate(data)
+        validated.answer = normalize_ai_markdown(validated.answer)
+        validated.suggested_followups = [normalize_ai_markdown(f) for f in validated.suggested_followups]
+        return validated
     except ValidationError as exc:
         raise IncompleteGenerationError(f"Invalid tutor response schema: {exc.errors()[0]['msg']}") from exc
 
 
 def validate_quiz_payload(data: Any) -> QuizPayloadSchema:
     try:
-        return QuizPayloadSchema.model_validate(data)
+        validated = QuizPayloadSchema.model_validate(data)
+        validated.title = normalize_ai_markdown(validated.title)
+        for q in validated.questions:
+            q.prompt = normalize_ai_markdown(q.prompt)
+            q.explanation = normalize_ai_markdown(q.explanation)
+        return validated
     except ValidationError as exc:
         raise IncompleteGenerationError(f"Invalid quiz schema: {exc.errors()[0]['msg']}") from exc
 
@@ -99,6 +131,7 @@ def validate_quiz_payload(data: Any) -> QuizPayloadSchema:
 def validate_short_answer_eval(data: Any) -> ShortAnswerEvalSchema:
     try:
         parsed = ShortAnswerEvalSchema.model_validate(data)
+        parsed.feedback = normalize_ai_markdown(parsed.feedback)
         if parsed.is_correct is None:
             parsed.is_correct = parsed.score >= 0.65
         return parsed

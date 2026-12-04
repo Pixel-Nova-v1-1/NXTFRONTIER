@@ -76,6 +76,7 @@ export default function TutorPage() {
       setSessionId(detail.id)
       setMessages(detail.messages || [])
       if (detail.subject_id) setSubjectId(detail.subject_id)
+      setMaterialId(detail.material_id || 'all')
       setDepth(detail.explanation_depth || 'standard')
     } catch (err) {
       toast.error(formatApiError(err))

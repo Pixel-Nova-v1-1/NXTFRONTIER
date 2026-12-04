@@ -1,6 +1,7 @@
 import { render, screen, fireEvent } from '@testing-library/react'
 import { describe, expect, it, vi } from 'vitest'
 import { ProcessingStatus } from './ProcessingStatus'
+import { useOperationProgress, useOperationsList } from '@/services/progress/useOperationProgress'
 import type { ProgressState } from '@/services/progress/progressTypes'
 
 const baseState: ProgressState = {
@@ -65,5 +66,16 @@ describe('ProcessingStatus', () => {
     expect(screen.getByText('Invalid PDF stream')).toBeInTheDocument()
     fireEvent.click(screen.getByRole('button', { name: /try again/i }))
     expect(onRetry).toHaveBeenCalledTimes(1)
+  })
+
+  it('keeps useOperationsList and useOperationProgress referentially stable without infinite loops', () => {
+    function Harness() {
+      const list = useOperationsList([])
+      const single = useOperationProgress(null)
+      return <span data-testid="stable">{list.length}-{single ? 'y' : 'n'}</span>
+    }
+
+    render(<Harness />)
+    expect(screen.getByTestId('stable')).toHaveTextContent('0-n')
   })
 })

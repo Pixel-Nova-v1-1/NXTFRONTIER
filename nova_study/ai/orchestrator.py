@@ -16,6 +16,7 @@ from nova_study.ai.response_validator import validate_tool_arguments, validate_t
 from nova_study.ai.security import redact_secrets
 from nova_study.ai.task_classifier import classify_orchestrator_turn
 from nova_study.ai.tools import ORCHESTRATOR_TOOLS
+from nova_study.ai.tutor_context import fetch_recent_tutor_context
 from nova_study.database.connection import (
     db_execute,
     db_fetch_one,
@@ -269,6 +270,7 @@ class NovaStudyOrchestrator:
                 material=material,
                 depth=depth,
                 history=history[-4:],
+                session_id=session_id,
                 tool_results=tool_results,
                 citations=citations,
                 generated_quiz=generated_quiz,
@@ -385,6 +387,7 @@ class NovaStudyOrchestrator:
         material: Optional[dict[str, Any]],
         depth: str,
         history: list[dict[str, Any]],
+        session_id: Optional[str] = None,
         tool_results: list[dict[str, Any]],
         citations: list[dict[str, Any]],
         generated_quiz: Optional[dict[str, Any]],
@@ -446,6 +449,20 @@ class NovaStudyOrchestrator:
         recent_turns = "\n".join(
             f"{t['role'].upper()}: {t['content'][:400]}" for t in history
         )
+        prior_ctx = await fetch_recent_tutor_context(
+            user_id=user_id,
+            subject_id=subject["id"] if subject else None,
+            material_id=material["id"] if material else None,
+            exclude_session_id=session_id,
+            session_limit=3,
+            turn_limit=6,
+        )
+        if prior_ctx["formatted_context"]:
+            recent_turns = (
+                (recent_turns + "\n\n" if recent_turns else "")
+                + "Earlier Saved Tutor Study Sessions:\n"
+                + prior_ctx["formatted_context"]
+            )
         tool_context = json.dumps(
             [
                 {"tool": tr["tool"], "output": tr.get("output") or tr.get("error")}

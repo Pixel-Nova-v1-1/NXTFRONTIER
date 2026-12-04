@@ -51,6 +51,7 @@ function parseSseDataBlocks(buffer: string): { events: string[]; remainder: stri
 
 class ProgressManager {
   private states = new Map<string, ProgressState>()
+  private allSnapshot: ProgressState[] = []
   private runtimes = new Map<string, OperationRuntime>()
   private listeners = new Set<Listener>()
   private globalNonce = 0
@@ -63,6 +64,7 @@ class ProgressManager {
   }
 
   private emitChange(): void {
+    this.allSnapshot = Array.from(this.states.values())
     for (const listener of this.listeners) {
       listener()
     }
@@ -74,7 +76,7 @@ class ProgressManager {
   }
 
   getAllOperations(): ProgressState[] {
-    return Array.from(this.states.values())
+    return this.allSnapshot
   }
 
   /**

@@ -6,6 +6,7 @@ from typing import Any, Optional
 from nova_study.ai.base import AIRequest, ComplexityTier, TaskType
 from nova_study.ai.model_router import model_router
 from nova_study.ai.prompt_registry import MISTAKE_COACH_SYSTEM_PROMPT
+from nova_study.ai.tutor_context import fetch_recent_tutor_context
 from nova_study.database.connection import db_fetch_all, get_active_user_id
 
 
@@ -57,7 +58,7 @@ async def detect_knowledge_gaps(
         JOIN concepts pc ON pc.id = cp.prerequisite_concept_id
         LEFT JOIN student_mastery pm ON pm.concept_id = cp.prerequisite_concept_id AND pm.user_id = ?
         """,
-        (user_id,),
+        (uid,),
     )
     prereq_by_concept: dict[str, list[dict[str, Any]]] = {}
     for p in prereqs:
@@ -71,7 +72,7 @@ async def detect_knowledge_gaps(
         WHERE user_id = ? AND resolved = 0
         GROUP BY concept_id
         """,
-        (user_id,),
+        (uid,),
     )
     mistakes_by_concept = {m["concept_id"]: m for m in mistakes}
 
@@ -212,13 +213,21 @@ async def analyze_mistakes_with_gemini(
                 f"- Concept: {p['concept_name']} | Category: {p['mistake_category']} | Count: {p['occurrence_count']} | Detail: {p['misconception_summary']}"
                 for p in patterns[:8]
             )
+            tutor_ctx = await fetch_recent_tutor_context(
+                user_id=uid, subject_id=subject_id, session_limit=3, turn_limit=6
+            )
+            tutor_section = (
+                f"\n\nRecent AI Tutor study discussions:\n{tutor_ctx['formatted_context']}"
+                if tutor_ctx["formatted_context"]
+                else ""
+            )
             ai_resp = await model_router.route_request(
                 AIRequest(
                     task=TaskType.COMPLEX_MISTAKE_ANALYSIS,
                     prompt=(
                         "Analyze these stored student assessment mistakes and give 2-3 concise, encouraging sentences "
                         "identifying the root misconception, weak prerequisites if evident, and what to revise next:\n\n"
-                        f"{bullets}"
+                        f"{bullets}{tutor_section}"
                     ),
                     system_instruction=MISTAKE_COACH_SYSTEM_PROMPT,
                     temperature=0.2,

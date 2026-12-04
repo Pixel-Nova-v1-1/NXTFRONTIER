@@ -59,6 +59,28 @@ type Components = {
 }
 
 const CLOSING_FENCE = /\n[ \t>]*(`{3,}|~{3,})[ \t]*$/
+const FENCE_OR_MATH_SPLIT = /(```[\s\S]*?```|\$\$[\s\S]*?\$\$|\$[^\n$]+\$)/g
+const ESCAPED_NEWLINE_RE =
+  /\\r\\n|(?<![:\\])\\n(?!(?:eq|e|ot|abla|u|i|ewline|atural|less|gtr|sim|leq|geq|mid|subset|supset|in|parallel|vdash|vDash|exists|forall)\b)/g
+
+/**
+ * Unescape literal `\n` sequences emitted by double-escaped LLM JSON outputs
+ * outside fenced code blocks and math expressions so headings, paragraphs,
+ * and bullet lists render properly in ReactMarkdown.
+ */
+export function normalizeMarkdownEscapes(raw: string): string {
+  if (!raw || (!raw.includes('\\n') && !raw.includes('\\r'))) {
+    return raw
+  }
+  const parts = raw.split(FENCE_OR_MATH_SPLIT)
+  for (let i = 0; i < parts.length; i += 2) {
+    let seg = parts[i]
+    seg = seg.replace(ESCAPED_NEWLINE_RE, '\n')
+    seg = seg.replace(ESCAPED_NEWLINE_RE, '\n')
+    parts[i] = seg
+  }
+  return parts.join('').replace(/\n{3,}/g, '\n\n')
+}
 
 // While an answer streams in, an unfinished fenced block runs to the end of the
 // text. Only a block whose closing fence has arrived is complete enough to draw.
@@ -78,7 +100,7 @@ export const MarkdownRenderer = memo(function MarkdownRenderer({ children, compo
 
   const { getEffectiveTheme } = useThemeStore()
   const isDark = getEffectiveTheme() === 'dark'
-  const markdown = String(children)
+  const markdown = useMemo(() => normalizeMarkdownEscapes(String(children)), [children])
 
   // The `code` renderer reads the current text through a ref. React treats a
   // renderer with a new identity as a different component type and remounts
@@ -92,16 +114,22 @@ export const MarkdownRenderer = memo(function MarkdownRenderer({ children, compo
   // Callers that pass `components` inline do not affect this: only the entries
   // they override are replaced.
   const defaultComponents = useMemo<Components>(() => ({
-            p: ({ children }) => <p className="mb-4">{children}</p>,
-            h1: ({ children }) => <h1 className="mb-4 mt-6">{children}</h1>,
-            h2: ({ children }) => <h2 className="mb-3 mt-5">{children}</h2>,
-            h3: ({ children }) => <h3 className="mb-3 mt-4">{children}</h3>,
-            h4: ({ children }) => <h4 className="mb-2 mt-4">{children}</h4>,
-            h5: ({ children }) => <h5 className="mb-2 mt-3">{children}</h5>,
-            h6: ({ children }) => <h6 className="mb-2 mt-3">{children}</h6>,
-            li: ({ children }) => <li className="mb-1">{children}</li>,
-            ul: ({ children }) => <ul className="mb-4 space-y-1">{children}</ul>,
-            ol: ({ children }) => <ol className="mb-4 space-y-1">{children}</ol>,
+            p: ({ children }) => <p className="mb-3 last:mb-0 leading-relaxed">{children}</p>,
+            h1: ({ children }) => <h1 className="mb-3 mt-5 first:mt-0 text-lg font-semibold tracking-tight">{children}</h1>,
+            h2: ({ children }) => <h2 className="mb-2.5 mt-4 first:mt-0 text-base font-semibold tracking-tight">{children}</h2>,
+            h3: ({ children }) => <h3 className="mb-2 mt-3.5 first:mt-0 text-sm font-semibold">{children}</h3>,
+            h4: ({ children }) => <h4 className="mb-2 mt-3 first:mt-0 text-sm font-medium">{children}</h4>,
+            h5: ({ children }) => <h5 className="mb-1.5 mt-2.5 first:mt-0 text-xs font-semibold uppercase tracking-wide">{children}</h5>,
+            h6: ({ children }) => <h6 className="mb-1.5 mt-2.5 first:mt-0 text-xs font-medium uppercase tracking-wide">{children}</h6>,
+            li: ({ children }) => <li className="leading-relaxed [&>p]:mb-1.5 [&>p:last-child]:mb-0">{children}</li>,
+            ul: ({ children }) => <ul className="mb-3 last:mb-0 list-disc pl-5 space-y-1.5">{children}</ul>,
+            ol: ({ children }) => <ol className="mb-3 last:mb-0 list-decimal pl-5 space-y-1.5">{children}</ol>,
+            blockquote: ({ children }) => (
+              <blockquote className="my-3 border-l-2 border-primary/40 pl-3 italic text-muted-foreground">
+                {children}
+              </blockquote>
+            ),
+            hr: () => <hr className="my-4 border-border" />,
             table: ({ children }) => (
               <div className="my-4 overflow-x-auto">
                 <table className="min-w-full border-collapse border border-border">{children}</table>

@@ -17,6 +17,7 @@ from nova_study.ai.prompt_registry import (
 from nova_study.ai.response_validator import validate_quiz_payload, validate_short_answer_eval
 from nova_study.ai.security import redact_secrets
 from nova_study.ai.task_classifier import classify_short_answer_complexity
+from nova_study.ai.tutor_context import fetch_recent_tutor_context
 from nova_study.database.connection import (
     db_execute,
     db_executemany,
@@ -182,6 +183,13 @@ async def generate_adaptive_quiz(
     context_block = "\n\n".join(
         f"[{c.citation_label}]\n{c.content[:1200]}" for c in chunks
     )
+    tutor_ctx = await fetch_recent_tutor_context(
+        user_id=uid,
+        subject_id=subject_id,
+        material_id=material_id,
+        session_limit=4,
+        turn_limit=6,
+    )
 
     prompt = build_quiz_generation_prompt(
         subject_name=subject["name"],
@@ -191,6 +199,7 @@ async def generate_adaptive_quiz(
         focus_label=concept_name or topic,
         avoid_prompts=avoid_prompts,
         context_block=context_block,
+        tutor_context=tutor_ctx["formatted_context"],
     )
 
     _emit_quiz(
