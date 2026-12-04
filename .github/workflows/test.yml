@@ -15,8 +15,8 @@ jobs:
         with:
           python-version: "3.12"
       - run: pip install -e . httpx ruff mypy pytest pytest-asyncio
-      - run: ruff check api nova_study tests
-      - run: mypy api nova_study
+      - run: ruff check api nova_study services tests
+      - run: mypy api nova_study services
       - run: pytest -v
 
   frontend:

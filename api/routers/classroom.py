@@ -6,7 +6,7 @@ import hashlib
 import json
 import os
 import secrets
-from ctypes import wintypes
+import sys
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any
@@ -108,8 +108,10 @@ def _fernet_key() -> bytes:
 
 
 def _dpapi_crypt(value: bytes, *, protect: bool) -> bytes:
-    if os.name != "nt":
+    if sys.platform != "win32":
         raise ConfigurationError("This saved Classroom token must be decrypted on Windows.")
+
+    from ctypes import wintypes
 
     class DataBlob(ctypes.Structure):
         _fields_ = [
