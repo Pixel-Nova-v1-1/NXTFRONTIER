@@ -119,8 +119,9 @@ def _dpapi_crypt(value: bytes, *, protect: bool) -> bytes:
             ("pbData", ctypes.POINTER(ctypes.c_ubyte)),
         ]
 
-    crypt32 = ctypes.WinDLL("crypt32", use_last_error=True)
-    kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
+    win_dll = getattr(ctypes, "WinDLL")
+    crypt32 = win_dll("crypt32", use_last_error=True)
+    kernel32 = win_dll("kernel32", use_last_error=True)
     source_buffer = ctypes.create_string_buffer(value)
     source_blob = DataBlob(
         len(value),
@@ -173,7 +174,9 @@ def _dpapi_crypt(value: bytes, *, protect: bool) -> bytes:
             ctypes.byref(output_blob),
         )
     if not succeeded:
-        raise ctypes.WinError(ctypes.get_last_error())
+        win_error = getattr(ctypes, "WinError")
+        get_last_error = getattr(ctypes, "get_last_error")
+        raise win_error(get_last_error())
     try:
         return ctypes.string_at(output_blob.pbData, output_blob.cbData)
     finally:
