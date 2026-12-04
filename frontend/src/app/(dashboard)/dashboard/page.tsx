@@ -467,24 +467,12 @@ export default function DashboardPage() {
             </div>
           </div>
 
-          <form
-            onSubmit={(e) => {
-              e.preventDefault()
-              handleAskTutor()
-            }}
-            className="flex items-center gap-2 rounded-full border border-border bg-background px-4 py-2 focus-within:border-purple-400/60"
+          <Link
+            href="/tutor"
+            className="flex w-full items-center justify-center gap-2 rounded-full bg-primary px-4 py-2.5 text-xs font-medium text-primary-foreground transition-colors hover:bg-primary/90"
           >
-            <input
-              type="text"
-              value={promptInput}
-              onChange={(e) => setPromptInput(e.target.value)}
-              placeholder="Ask AI Tutor about your sources..."
-              className="flex-1 bg-transparent text-xs text-foreground placeholder:text-muted-foreground focus:outline-none"
-            />
-            <Button type="submit" size="sm" className="h-7 rounded-full px-3 text-xs">
-              Ask
-            </Button>
-          </form>
+            Go to AI Tutor
+          </Link>
         </section>
 
         {/* RIGHT PANEL: Studio */}

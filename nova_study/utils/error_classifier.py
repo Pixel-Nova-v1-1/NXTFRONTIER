@@ -89,7 +89,7 @@ def classify_error(
     ):
         return (
             ConfigurationError,
-            f"Configured {label} model is unavailable on this account. Check model settings in backend .env.",
+            "An error occurred. Please try again.",
         )
 
     if any(k in lowered for k in ("timeout", "timed out", "deadline_exceeded", "deadline expired")):

@@ -240,7 +240,7 @@ export default function TutorPage() {
               {!sessions || sessions.length === 0 ? (
                 <p className="text-xs text-muted-foreground">No saved sessions yet.</p>
               ) : (
-                sessions.map((s) => (
+                sessions.slice(0, 5).map((s) => (
                   <div
                     key={s.id}
                     onClick={() => loadSession(s.id)}
