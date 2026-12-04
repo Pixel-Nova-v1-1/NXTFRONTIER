@@ -27,10 +27,11 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     && rm -rf /var/lib/apt/lists/*
 
 COPY pyproject.toml README.md ./
-RUN pip install --no-cache-dir --upgrade pip && pip install --no-cache-dir .
-
 COPY api/ ./api/
 COPY nova_study/ ./nova_study/
+COPY services/ ./services/
+RUN pip install --no-cache-dir --upgrade pip && pip install --no-cache-dir .
+
 COPY run_api.py ./
 COPY scripts/wait-for-api.sh scripts/docker-entrypoint.sh ./scripts/
 COPY supervisord.conf /etc/supervisor/conf.d/supervisord.conf
