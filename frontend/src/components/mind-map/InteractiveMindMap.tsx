@@ -434,13 +434,17 @@ export function InteractiveMindMap({
               e.preventDefault()
               const delta = e.deltaY < 0 ? 0.08 : -0.08
               setZoom((z) => Math.max(0.35, Math.min(1.8, Number((z + delta).toFixed(2)))))
-            } else {
+            } else if (Math.abs(e.deltaX) > 0) {
+              // Two-finger trackpad pan only; ignore pure vertical mouse-wheel scrolling
               setPan((p) => ({ x: p.x - e.deltaX * 0.5, y: p.y - e.deltaY * 0.5 }))
             }
           }}
         >
           <div
-            className="origin-top-left transition-transform duration-75"
+            className={cn(
+              'origin-top-left',
+              !dragging && 'transition-transform duration-300 ease-[cubic-bezier(0.22,1,0.36,1)]'
+            )}
             style={{
               transform: `translate(${pan.x}px, ${pan.y}px) scale(${zoom})`,
               width: layout.totalWidth,
@@ -465,6 +469,7 @@ export function InteractiveMindMap({
                     stroke={stroke}
                     strokeWidth={edge.isHighlighted ? 2.8 : 1.9}
                     strokeOpacity={edge.isHighlighted ? 0.95 : 0.55}
+                    className="transition-all duration-300 ease-[cubic-bezier(0.22,1,0.36,1)]"
                   />
                 )
               })}
@@ -486,9 +491,16 @@ export function InteractiveMindMap({
                   key={node.id}
                   data-mindmap-node="true"
                   onClick={() => setSelectedId(node.id)}
-                  style={{ left: x, top: y, width, height }}
+                  style={{
+                    left: x,
+                    top: y,
+                    width,
+                    height,
+                    transition:
+                      'left 360ms cubic-bezier(0.22, 1, 0.36, 1), top 360ms cubic-bezier(0.22, 1, 0.36, 1), transform 220ms cubic-bezier(0.22, 1, 0.36, 1), opacity 260ms ease, box-shadow 220ms ease',
+                  }}
                   className={cn(
-                    'absolute rounded-xl border px-3 py-2 flex items-center justify-between gap-2 shadow-xs transition-all cursor-pointer',
+                    'absolute rounded-xl border px-3 py-2 flex items-center justify-between gap-2 shadow-xs cursor-pointer hover:-translate-y-0.5 hover:shadow-md animate-in fade-in zoom-in-95 duration-300',
                     node.depth === 0
                       ? 'bg-primary text-primary-foreground border-primary shadow-md'
                       : cn(theme.bg, theme.border, 'text-foreground'),
