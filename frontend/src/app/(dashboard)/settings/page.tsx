@@ -149,37 +149,54 @@ export default function SettingsPage() {
         <CardHeader>
           <CardTitle className="text-base font-display flex items-center gap-2">
             <Sparkles className="h-4 w-4 text-teal" />
-            Gemini Free-Tier Backend Status
+            Multi-Provider AI Intelligence Status
           </CardTitle>
           <CardDescription>
-            API keys remain securely on the backend via environment variables.
+            API keys remain strictly on the backend (.env) and are never exposed to the browser.
           </CardDescription>
         </CardHeader>
         <CardContent className="space-y-3 text-sm">
           <div className="flex items-center justify-between border-b border-border pb-2">
-            <span className="text-muted-foreground">Provider</span>
+            <span className="text-muted-foreground">Active Router</span>
             <span className="font-medium">{data.ai.provider}</span>
           </div>
           <div className="flex items-center justify-between border-b border-border pb-2">
-            <span className="text-muted-foreground">API Key Status</span>
+            <span className="text-muted-foreground">Provider Readiness</span>
             {data.ai.configured ? (
               <Badge variant="outline" className="text-emerald border-emerald/30 bg-emerald-tint/30 gap-1">
                 <CheckCircle2 className="h-3.5 w-3.5" />
-                Configured
+                {data.ai.configured_providers?.length || 1} Provider(s) Ready
               </Badge>
             ) : (
               <Badge variant="outline" className="text-amber border-amber/30 bg-amber-tint/30 gap-1">
                 <XCircle className="h-3.5 w-3.5" />
-                GEMINI_API_KEY not set
+                No Backend Keys Configured
               </Badge>
             )}
           </div>
+          {data.ai.providers && (
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-2 pt-1 pb-2 border-b border-border">
+              {Object.entries(data.ai.providers).map(([prov, info]) => (
+                <div key={prov} className="rounded-md border border-border p-2.5 space-y-1">
+                  <div className="flex items-center justify-between">
+                    <span className="font-medium uppercase text-xs tracking-wide">{prov}</span>
+                    <Badge variant="outline" className="text-[11px]">
+                      {info.available ? 'Ready' : info.configured ? 'Cooldown' : 'Unset'}
+                    </Badge>
+                  </div>
+                  <div className="font-mono text-[11px] text-muted-foreground truncate">
+                    {info.default_model}
+                  </div>
+                </div>
+              ))}
+            </div>
+          )}
           <div className="flex items-center justify-between border-b border-border pb-2">
-            <span className="text-muted-foreground">Tutor & Quiz Model</span>
+            <span className="text-muted-foreground">Primary RAG & Tutor Route</span>
             <code className="font-mono text-xs bg-muted px-2 py-0.5 rounded">{data.ai.model}</code>
           </div>
           <div className="flex items-center justify-between">
-            <span className="text-muted-foreground">Embedding Model</span>
+            <span className="text-muted-foreground">Embedding Route</span>
             <code className="font-mono text-xs bg-muted px-2 py-0.5 rounded">
               {data.ai.embedding_model}
             </code>

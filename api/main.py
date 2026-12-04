@@ -17,6 +17,7 @@ from api.cors import (
 )
 from api.middleware import MaxBodySizeMiddleware, get_max_upload_size_bytes
 from api.routers import (
+    ai_system,
     assessments,
     auth,
     config,
@@ -29,7 +30,8 @@ from api.routers import (
     subjects,
     tutor,
 )
-from nova_study.ai.gemini_client import get_gemini_model, is_gemini_configured
+from nova_study.ai.model_router import model_router
+from nova_study.ai.security import redact_secrets
 from nova_study.database.migrations import run_migrations
 from nova_study.exceptions import (
     AuthenticationError,
@@ -99,11 +101,12 @@ async def lifespan(app: FastAPI):
     logger.info("Starting Nova Study API...")
     version = await run_migrations()
     logger.info(f"SQLite schema ready at version {version}")
-    if is_gemini_configured():
-        logger.info(f"Gemini configured (model={get_gemini_model()})")
+    configured = model_router.configured_providers()
+    if configured:
+        logger.info(f"Multi-Provider AI Router ready (configured providers: {', '.join(configured)})")
     else:
         logger.warning(
-            "GEMINI_API_KEY is not set. Non-AI study features work normally; AI Tutor and quiz generation require GEMINI_API_KEY."
+            "No AI provider keys configured. Non-AI study features work normally; configure GEMINI_API_KEY, GROQ_API_KEY, or NVIDIA_API_KEY in .env for AI features."
         )
     yield
     logger.info("Nova Study API shutdown complete")
@@ -166,51 +169,52 @@ async def conflict_handler(request: Request, exc: ConflictError):
 
 @app.exception_handler(AuthenticationError)
 async def auth_error_handler(request: Request, exc: AuthenticationError):
-    return JSONResponse(status_code=401, content={"detail": str(exc)}, headers=_cors_headers(request))
+    return JSONResponse(status_code=401, content={"detail": redact_secrets(exc)}, headers=_cors_headers(request))
 
 
 @app.exception_handler(QuotaExhaustedError)
 async def quota_handler(request: Request, exc: QuotaExhaustedError):
-    return JSONResponse(status_code=429, content={"detail": str(exc)}, headers=_cors_headers(request))
+    return JSONResponse(status_code=429, content={"detail": redact_secrets(exc)}, headers=_cors_headers(request))
 
 
 @app.exception_handler(RateLimitError)
 async def rate_limit_handler(request: Request, exc: RateLimitError):
-    return JSONResponse(status_code=429, content={"detail": str(exc)}, headers=_cors_headers(request))
+    return JSONResponse(status_code=429, content={"detail": redact_secrets(exc)}, headers=_cors_headers(request))
 
 
 @app.exception_handler(ConfigurationError)
 async def config_error_handler(request: Request, exc: ConfigurationError):
-    return JSONResponse(status_code=422, content={"detail": str(exc)}, headers=_cors_headers(request))
+    return JSONResponse(status_code=422, content={"detail": redact_secrets(exc)}, headers=_cors_headers(request))
 
 
 @app.exception_handler(UnsupportedTypeException)
 async def unsupported_type_handler(request: Request, exc: UnsupportedTypeException):
-    return JSONResponse(status_code=415, content={"detail": str(exc)}, headers=_cors_headers(request))
+    return JSONResponse(status_code=415, content={"detail": redact_secrets(exc)}, headers=_cors_headers(request))
 
 
 @app.exception_handler(FileOperationError)
 async def file_op_handler(request: Request, exc: FileOperationError):
-    return JSONResponse(status_code=400, content={"detail": str(exc)}, headers=_cors_headers(request))
+    return JSONResponse(status_code=400, content={"detail": redact_secrets(exc)}, headers=_cors_headers(request))
 
 
 @app.exception_handler(NetworkError)
 async def network_error_handler(request: Request, exc: NetworkError):
-    return JSONResponse(status_code=502, content={"detail": str(exc)}, headers=_cors_headers(request))
+    return JSONResponse(status_code=502, content={"detail": redact_secrets(exc)}, headers=_cors_headers(request))
 
 
 @app.exception_handler(ExternalServiceError)
 async def external_error_handler(request: Request, exc: ExternalServiceError):
-    return JSONResponse(status_code=502, content={"detail": str(exc)}, headers=_cors_headers(request))
+    return JSONResponse(status_code=502, content={"detail": redact_secrets(exc)}, headers=_cors_headers(request))
 
 
 @app.exception_handler(NovaStudyError)
 async def nova_study_error_handler(request: Request, exc: NovaStudyError):
-    return JSONResponse(status_code=500, content={"detail": str(exc)}, headers=_cors_headers(request))
+    return JSONResponse(status_code=500, content={"detail": redact_secrets(exc)}, headers=_cors_headers(request))
 
 
 app.include_router(auth.router, prefix="/api")
 app.include_router(config.router, prefix="/api")
+app.include_router(ai_system.router, prefix="/api")
 app.include_router(dashboard.router, prefix="/api")
 app.include_router(subjects.router, prefix="/api")
 app.include_router(materials.router, prefix="/api")

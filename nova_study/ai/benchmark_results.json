@@ -1,0 +1,89 @@
+{
+  "benchmark_date": "2026-12-04",
+  "methodology": "Identical undergraduate Linear Algebra excerpt, grounded RAG explanation, 2-question structured JSON quiz, descriptive short-answer misconception grading + prerequisite chain reasoning, native 2-tool function calling, plus dense embedding & reranking probes.",
+  "selected_models": {
+    "gemini:gemini-2.5-flash": {
+      "rag_tutor_score": 1.0,
+      "quiz_json_score": 1.0,
+      "eval_reasoning_score": 1.0,
+      "tool_calling_score": 1.0,
+      "avg_latency_ms": 2300,
+      "role": "Primary RAG QA, standard AI Tutor explanations, and batched Quiz Generation"
+    },
+    "groq:qwen/qwen3.8-27b": {
+      "rag_tutor_score": 1.0,
+      "quiz_json_score": 1.0,
+      "eval_reasoning_score": 1.0,
+      "tool_calling_score": 1.0,
+      "avg_latency_ms": 483,
+      "rate_limits_observed": "1000 RPD, 8000 TPM (free tier)",
+      "role": "Primary fast intent/tool planning, short-answer descriptive evaluation, and fast simple Tutor responses"
+    },
+    "groq:openai/gpt-oss-120b": {
+      "rag_tutor_score": 1.0,
+      "quiz_json_score": 1.0,
+      "eval_reasoning_score": 1.0,
+      "tool_calling_score": 0.6,
+      "avg_latency_ms": 1316,
+      "rate_limits_observed": "1000 RPD, 8000 TPM (free tier)",
+      "role": "Primary complex mistake analysis, deep-reasoning Tutor explanations, and ambiguous descriptive answer escalation"
+    },
+    "groq:openai/gpt-oss-20b": {
+      "rag_tutor_score": 1.0,
+      "quiz_json_score": 1.0,
+      "eval_reasoning_score": 1.0,
+      "tool_calling_score": 0.6,
+      "avg_latency_ms": 755,
+      "rate_limits_observed": "1000 RPD, 8000 TPM (free tier)",
+      "role": "Secondary Groq fallback model"
+    },
+    "nvidia:nvidia/nemotron-3.5-bolt-e4b": {
+      "rag_tutor_score": 1.0,
+      "quiz_json_score": 1.0,
+      "eval_reasoning_score": 1.0,
+      "tool_calling_score": 1.0,
+      "avg_latency_ms": 1767,
+      "role": "Primary fast NVIDIA NIM model for tool calling, quiz fallback, and grounded tutoring"
+    },
+    "nvidia:nvidia/nemotron-3.5-super-vl-120b-a12b": {
+      "rag_tutor_score": 1.0,
+      "quiz_json_score": 1.0,
+      "eval_reasoning_score": 1.0,
+      "tool_calling_score": 1.0,
+      "avg_latency_ms": 5204,
+      "role": "Deep reasoning & multimodal NVIDIA NIM model for complex mistake analysis and detailed tutoring fallback"
+    },
+    "gemini:gemini-embedding-001": {
+      "top1_correct": true,
+      "dimension": 3072,
+      "margin": 0.3016,
+      "latency_ms": 577,
+      "role": "Primary document & query embedding model (preserves existing 3072-dim SQLite vectors)"
+    },
+    "nvidia:nvidia/nemotron-3.5-embed-1b": {
+      "top1_correct": true,
+      "dimension": 2048,
+      "margin": 0.4399,
+      "latency_ms": 782,
+      "role": "Secondary/fallback dense embedding model (dimension-isolated from 3072-dim vectors)"
+    }
+  },
+  "rejected_models": {
+    "gemini:gemini-2.5-flash-lite": "HTTP 404 — retired for new users on Gemini Developer API",
+    "gemini:gemini-2.5-pro": "HTTP 404 — retired for new users on Gemini Developer API",
+    "gemini:gemini-3.8-flash": "HTTP 504 DEADLINE_EXCEEDED (>15s latency timeout)",
+    "gemini:gemini-3.5-flash": "Slower (5.1-7.5s) and omitted exact inline citation in RAG test (0.55 vs 1.00 on gemini-2.5-flash)",
+    "gemini:gemini-embedding-2": "Returned empty sequence on standard text list embed call",
+    "groq:llama-3.3-70b-versatile": "Not available in free-tier /openai/v1/models catalog for this organization",
+    "groq:llama-3.1-8b-instant": "Not available in free-tier /openai/v1/models catalog for this organization",
+    "groq:whisper-large-v3 / orpheus": "Audio STT/TTS models only, not text reasoning/chat models",
+    "groq:meta-llama/llama-prompt-guard-2-*": "512-token safety classifier only",
+    "nvidia:nvidia/nemotron-3.5-lightning-30b-a3b": "Exhausted 1100 completion tokens in internal reasoning before emitting JSON content (0.0 structured JSON score)",
+    "nvidia:nvidia/nemotron-3-ultra-550b-a55b": "Exceeded 15s interactive latency budget on free serverless endpoint",
+    "nvidia:mistralai/mistral-large-4-1t-a52b": "Exceeded 15s interactive latency budget on free serverless endpoint",
+    "nvidia:z-ai/glm-5.3-flash": "Exceeded 15s interactive latency budget on free serverless endpoint",
+    "nvidia:nvidia/llama-3.2-nv-embedqa-1b-v1": "HTTP 404 Function not found for free account",
+    "nvidia:nvidia/llama-3.2-nv-rerankqa-1b-v2": "HTTP 410 Gone (endpoint reached end-of-life 2026-05-18)",
+    "nvidia:nvidia/nv-rerankqa-mistral-4b-v3": "HTTP 404 Function not found for free account"
+  }
+}

@@ -11,6 +11,7 @@ from nova_study.ai.gemini_client import (
     get_gemini_model,
     is_gemini_configured,
 )
+from nova_study.ai.model_router import model_router
 from nova_study.database.connection import db_fetch_one
 
 router = APIRouter()
@@ -29,7 +30,7 @@ def get_version() -> str:
 
 @router.get("/config")
 async def get_config():
-    """Return runtime status, version, SQLite health, and Gemini readiness."""
+    """Return runtime status, version, SQLite health, and multi-provider AI readiness."""
     db_status = "offline"
     try:
         row = await db_fetch_one("SELECT 1 AS ok")
@@ -38,6 +39,7 @@ async def get_config():
     except Exception as exc:
         logger.warning(f"SQLite health check failed: {exc}")
 
+    configured_providers = model_router.configured_providers()
     return {
         "appName": "Nova Study",
         "version": get_version(),
@@ -45,4 +47,6 @@ async def get_config():
         "geminiConfigured": is_gemini_configured(),
         "geminiModel": get_gemini_model(),
         "geminiEmbeddingModel": get_gemini_embedding_model(),
+        "aiConfigured": len(configured_providers) > 0,
+        "configuredProviders": configured_providers,
     }

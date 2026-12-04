@@ -6,8 +6,9 @@ from typing import Optional
 
 from loguru import logger
 
-from nova_study.ai.gemini_client import gemini_client, is_gemini_configured
-from nova_study.database.connection import db_execute, db_executemany, new_id, now_iso
+from nova_study.ai.model_router import model_router
+from nova_study.ai.security import redact_secrets
+from nova_study.database.connection import db_execute, db_executemany, db_fetch_all, new_id, now_iso
 from nova_study.ingestion.chunker import chunk_segments
 from nova_study.ingestion.extractors import extract_study_file
 
@@ -37,14 +38,22 @@ async def extract_and_index_material(
 
         embeddings: Optional[list[list[float]]] = None
         embed_warning: Optional[str] = None
-        if auto_embed and chunks and is_gemini_configured():
+        has_embed_provider = any(
+            p in model_router.configured_providers() for p in ("gemini", "nvidia")
+        )
+        if auto_embed and chunks and has_embed_provider:
             try:
-                embeddings = await gemini_client.embed_texts([c.content for c in chunks])
+                emb_resp = await model_router.route_embeddings(
+                    [c.content for c in chunks],
+                    input_type="passage",
+                )
+                embeddings = emb_resp.vectors
                 if len(embeddings) != len(chunks):
                     embeddings = None
             except Exception as exc:
-                embed_warning = f"Indexed keyword search (embeddings deferred: {exc})"
-                logger.warning(f"Embedding skipped for material {material_id}: {exc}")
+                safe_err = redact_secrets(exc)
+                embed_warning = f"Indexed keyword search (embeddings deferred: {safe_err})"
+                logger.warning(f"Embedding skipped for material {material_id}: {safe_err}")
 
         now = now_iso()
         chunk_rows = []
@@ -131,5 +140,39 @@ async def extract_and_index_material(
         )
         return {
             "status": "failed",
-            "error": str(exc),
+            "error": redact_secrets(exc),
         }
+
+
+async def reembed_all_materials(subject_id: Optional[str] = None) -> dict:
+    """Re-compute chunk embeddings safely across existing materials when changing embedding models."""
+    where = "WHERE subject_id = ?" if subject_id else ""
+    params = (subject_id,) if subject_id else ()
+    chunks = await db_fetch_all(
+        f"SELECT id, content FROM extracted_chunks {where} ORDER BY material_id, chunk_index ASC",
+        params,
+    )
+    if not chunks:
+        return {"updated_chunks": 0, "provider": None, "dimension": 0}
+
+    emb_resp = await model_router.route_embeddings(
+        [c["content"] for c in chunks],
+        input_type="passage",
+    )
+    if len(emb_resp.vectors) != len(chunks):
+        raise RuntimeError("Embedding response count did not match chunk count during re-embedding.")
+
+    updates = [
+        (json.dumps(emb_resp.vectors[idx]), chunks[idx]["id"])
+        for idx in range(len(chunks))
+    ]
+    await db_executemany(
+        "UPDATE extracted_chunks SET embedding_json = ? WHERE id = ?",
+        updates,
+    )
+    return {
+        "updated_chunks": len(updates),
+        "provider": emb_resp.provider,
+        "model": emb_resp.model,
+        "dimension": emb_resp.dimension,
+    }

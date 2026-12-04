@@ -2,7 +2,9 @@
 
 from typing import Any, Awaitable, Callable, Dict, Optional
 
-from nova_study.ai.gemini_client import gemini_client
+from nova_study.ai.base import AIRequest, ComplexityTier, TaskType
+from nova_study.ai.model_router import model_router
+from nova_study.ai.prompt_registry import TUTOR_SYSTEM_PROMPT, build_concept_explanation_prompt
 from nova_study.config import DEFAULT_USER_ID
 from nova_study.database.connection import db_execute, db_fetch_all, db_fetch_one, new_id, now_iso
 from nova_study.exceptions import InvalidInputError, NotFoundError
@@ -85,32 +87,36 @@ async def tool_explain_concept(
             "citations": [],
         }
 
-    depth_guidance = {
-        "simple": "Explain in plain everyday language with an intuitive analogy and 1 concrete example. Keep it brief.",
-        "standard": "Give a clear explanation with key definitions, 1 practical example, and inline citations like [Source (p. X)].",
-        "detailed": "Provide a thorough step-by-step explanation, intuition + analogy, worked example, common pitfalls, and inline citations.",
-    }[depth]
-
-    prompt = f"""Explain the concept '{concept_name}' using ONLY the study material excerpts below.
-Depth instruction: {depth_guidance}
-If the excerpts do not cover part of the question, state clearly what is not present in the uploaded material. Never invent citations.
-
-Study Material Excerpts:
-{ctx}"""
-
-    explanation = await gemini_client.generate_text(
-        prompt,
-        system_instruction="You are Nova Study AI Tutor. Be accurate, clear, encouraging, and strictly grounded in the cited excerpts.",
-        temperature=0.25,
-        max_output_tokens=1400,
-        cache_kind=f"explain_{depth}",
-        cache_ttl_hours=12,
+    prompt = build_concept_explanation_prompt(
+        concept_name=concept_name,
+        depth=depth,
+        context_text=ctx,
+    )
+    complexity = (
+        ComplexityTier.DEEP_REASONING
+        if depth == "detailed"
+        else (ComplexityTier.FAST if depth == "simple" else ComplexityTier.STANDARD)
+    )
+    ai_resp = await model_router.route_request(
+        AIRequest(
+            task=TaskType.TUTOR_EXPLANATION,
+            prompt=prompt,
+            system_instruction=TUTOR_SYSTEM_PROMPT,
+            temperature=0.25,
+            max_output_tokens=1400,
+            expect_json=False,
+            complexity=complexity,
+            cache_kind=f"explain_{depth}",
+            cache_ttl_hours=12,
+        )
     )
     return {
         "concept_name": concept_name,
         "depth": depth,
         "grounded": True,
-        "explanation": explanation,
+        "explanation": ai_resp.text,
+        "provider": ai_resp.provider,
+        "model": ai_resp.model,
         "citations": citations,
     }
 

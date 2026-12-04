@@ -3,7 +3,9 @@
 from datetime import datetime, timezone
 from typing import Any, Optional
 
-from nova_study.ai.gemini_client import gemini_client, is_gemini_configured
+from nova_study.ai.base import AIRequest, ComplexityTier, TaskType
+from nova_study.ai.model_router import model_router
+from nova_study.ai.prompt_registry import MISTAKE_COACH_SYSTEM_PROMPT
 from nova_study.config import DEFAULT_USER_ID
 from nova_study.database.connection import db_fetch_all
 
@@ -203,20 +205,31 @@ async def analyze_mistakes_with_gemini(
     ]
 
     summary = None
-    if is_gemini_configured() and len(rows) >= 2:
+    if model_router.is_any_provider_configured() and len(rows) >= 2:
         try:
             bullets = "\n".join(
                 f"- Concept: {p['concept_name']} | Category: {p['mistake_category']} | Count: {p['occurrence_count']} | Detail: {p['misconception_summary']}"
                 for p in patterns[:8]
             )
-            summary = await gemini_client.generate_text(
-                f"Analyze these student quiz mistakes and give 2-3 concise, encouraging sentences identifying the root misconception and what to revise next:\n\n{bullets}",
-                system_instruction="You are an academic learning coach. Be concise, specific, and encouraging.",
-                temperature=0.2,
-                max_output_tokens=300,
-                cache_kind="mistake_summary",
-                cache_ttl_hours=6,
+            ai_resp = await model_router.route_request(
+                AIRequest(
+                    task=TaskType.COMPLEX_MISTAKE_ANALYSIS,
+                    prompt=(
+                        "Analyze these stored student assessment mistakes and give 2-3 concise, encouraging sentences "
+                        "identifying the root misconception, weak prerequisites if evident, and what to revise next:\n\n"
+                        f"{bullets}"
+                    ),
+                    system_instruction=MISTAKE_COACH_SYSTEM_PROMPT,
+                    temperature=0.2,
+                    max_output_tokens=320,
+                    expect_json=False,
+                    complexity=ComplexityTier.DEEP_REASONING,
+                    cache_kind="mistake_summary",
+                    cache_ttl_hours=6,
+                    escalation_reason="multi_record_misconception_pattern",
+                )
             )
+            summary = ai_resp.text
         except Exception:
             summary = None
 

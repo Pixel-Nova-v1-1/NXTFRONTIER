@@ -1,103 +1,32 @@
-"""Single Central AI Agent Orchestrator for Nova Study."""
+"""Single Central AI Agent Orchestrator routed across Gemini, GroqCloud, and NVIDIA NIM."""
 
 import asyncio
 import json
+import os
 import time
 from typing import Any, Optional
 
 from loguru import logger
 
-from nova_study.ai.gemini_client import gemini_client, is_gemini_configured
+from nova_study import config as cfg
+from nova_study.ai.base import AIRequest, ComplexityTier, TaskType
+from nova_study.ai.model_router import model_router
+from nova_study.ai.prompt_registry import TUTOR_SYSTEM_PROMPT, build_tutor_synthesis_prompt
+from nova_study.ai.response_validator import validate_tool_arguments, validate_tutor_payload
+from nova_study.ai.security import redact_secrets
+from nova_study.ai.task_classifier import classify_orchestrator_turn
 from nova_study.ai.tools import ORCHESTRATOR_TOOLS
-from nova_study.config import (
-    AGENT_MAX_TOOL_CALLS,
-    AGENT_TOOL_TIMEOUT_SECONDS,
-    DEFAULT_USER_ID,
-)
 from nova_study.database.connection import db_execute, db_fetch_one, new_id, now_iso
 from nova_study.exceptions import InvalidInputError
 
-TOOL_DESCRIPTIONS = {
-    "retrieve_study_material": "Search the student's uploaded study materials for relevant excerpts with page/slide citations.",
-    "explain_concept": "Explain a concept clearly using retrieved excerpts at simple, standard, or detailed depth.",
-    "generate_quiz": "Generate a quiz grounded in the student's study materials.",
-    "evaluate_answer": "Score a quiz attempt and update concept mastery.",
-    "analyse_mistakes": "Inspect recurring mistakes and misconceptions for a subject or concept.",
-    "get_student_mastery": "Fetch the student's persistent mastery metrics across concepts.",
-    "identify_knowledge_gaps": "Identify weak concepts, weak prerequisites, and under-assessed topics.",
-    "get_prerequisites": "Inspect prerequisite relationships between concepts.",
-    "recommend_learning_activity": "Generate prioritized adaptive next-step recommendations.",
-    "update_learning_progress": "Record a completed study activity on a concept.",
-}
 
-
-def _heuristic_tool_plan(
-    message: str,
-    subject_id: Optional[str],
-    material_id: Optional[str],
-    depth: str,
-) -> tuple[str, list[dict[str, Any]]]:
-    """Deterministic fallback tool planner when fast routing suffices or planning JSON is skipped."""
-    lower = message.lower()
-    calls: list[dict[str, Any]] = []
-
-    if any(k in lower for k in ("weak", "gap", "struggling", "mistake", "misconception")):
-        intent = "gap_analysis"
-        calls.append({"tool": "identify_knowledge_gaps", "args": {"subject_id": subject_id}})
-        if subject_id:
-            calls.append({"tool": "analyse_mistakes", "args": {"subject_id": subject_id, "use_semantic": False}})
-        return intent, calls
-
-    if any(k in lower for k in ("recommend", "next", "what should i study", "learning path", "plan")):
-        intent = "learning_recommendation"
-        calls.append({"tool": "recommend_learning_activity", "args": {"subject_id": subject_id, "limit": 5}})
-        return intent, calls
-
-    if any(k in lower for k in ("mastery", "progress", "how am i doing", "score")):
-        intent = "mastery_status"
-        calls.append({"tool": "get_student_mastery", "args": {"subject_id": subject_id}})
-        return intent, calls
-
-    if any(k in lower for k in ("prerequisite", "before learning", "depend")):
-        intent = "prerequisite_check"
-        calls.append({"tool": "get_prerequisites", "args": {"subject_id": subject_id}})
-        return intent, calls
-
-    if any(k in lower for k in ("quiz me", "generate a quiz", "make a quiz", "test me on")):
-        intent = "quiz_generation"
-        if subject_id:
-            calls.append(
-                {
-                    "tool": "generate_quiz",
-                    "args": {
-                        "subject_id": subject_id,
-                        "material_id": material_id,
-                        "topic": message[:100],
-                        "num_questions": 5,
-                    },
-                }
-            )
-            return intent, calls
-
-    intent = "tutor_rag_qa"
-    calls.append(
-        {
-            "tool": "retrieve_study_material",
-            "args": {
-                "query": message,
-                "subject_id": subject_id,
-                "material_id": material_id,
-                "limit": 5,
-            },
-        }
-    )
-    if subject_id:
-        calls.append({"tool": "get_student_mastery", "args": {"subject_id": subject_id}})
-    return intent, calls
+def _get_max_tool_calls() -> int:
+    raw = os.environ.get("AI_MAX_TOOL_CALLS", "").strip() or os.environ.get("AGENT_MAX_TOOL_CALLS", "").strip()
+    return max(1, min(8, int(raw))) if raw else cfg.AI_MAX_TOOL_CALLS
 
 
 class NovaStudyOrchestrator:
-    """Single central agent orchestrator coordinating controlled learning tools."""
+    """Single central agent orchestrator coordinating controlled learning tools across AI providers."""
 
     async def handle_message(
         self,
@@ -107,9 +36,9 @@ class NovaStudyOrchestrator:
         material_id: Optional[str] = None,
         session_id: Optional[str] = None,
         explanation_depth: str = "standard",
-        user_id: str = DEFAULT_USER_ID,
+        user_id: str = cfg.DEFAULT_USER_ID,
     ) -> dict[str, Any]:
-        """Process one student turn with strict tool limits, citations, and activity timeline."""
+        """Process one student turn with strict tool validation, multi-provider routing, and citations."""
         if not message or not message.strip():
             raise InvalidInputError("Message cannot be empty")
 
@@ -127,7 +56,6 @@ class NovaStudyOrchestrator:
             else None
         )
 
-        # Load or create learning session
         now = now_iso()
         history: list[dict[str, Any]] = []
         if session_id:
@@ -153,27 +81,28 @@ class NovaStudyOrchestrator:
                 (session_id, user_id, subject_id, material_id, title, depth, now, now),
             )
 
-        # Step 1: Plan which controlled tools are needed (deterministic first, Gemini router optional)
-        intent, planned_calls = _heuristic_tool_plan(message, subject_id, material_id, depth)
-        planned_calls = planned_calls[:AGENT_MAX_TOOL_CALLS]
+        # Step 1: Classify turn intent, task type, complexity tier, and controlled tool plan
+        turn = classify_orchestrator_turn(message, subject_id, material_id, depth)
+        max_tools = _get_max_tool_calls()
+        planned_calls = turn.planned_tools[:max_tools]
 
-        # Step 2: Execute validated tools with strict timeout & count cap
+        # Step 2: Validate arguments with Pydantic & execute predefined tools with timeout
         tool_results: list[dict[str, Any]] = []
         activity_timeline: list[dict[str, str]] = []
         citations: list[dict[str, Any]] = []
         generated_quiz: Optional[dict[str, Any]] = None
 
-        for call in planned_calls[:AGENT_MAX_TOOL_CALLS]:
+        for call in planned_calls:
             tool_name = str(call.get("tool", ""))
             tool_fn = ORCHESTRATOR_TOOLS.get(tool_name)
             if not tool_fn:
                 continue
-            args = dict(call.get("args") or {})
             t_start = time.perf_counter()
             try:
+                validated_args = validate_tool_arguments(tool_name, dict(call.get("args") or {}))
                 res = await asyncio.wait_for(
-                    tool_fn(**args),
-                    timeout=AGENT_TOOL_TIMEOUT_SECONDS,
+                    tool_fn(**validated_args),
+                    timeout=cfg.AGENT_TOOL_TIMEOUT_SECONDS,
                 )
                 elapsed = int((time.perf_counter() - t_start) * 1000)
                 tool_results.append({"tool": tool_name, "status": "ok", "output": res})
@@ -219,24 +148,26 @@ class NovaStudyOrchestrator:
                 )
             except Exception as exc:
                 elapsed = int((time.perf_counter() - t_start) * 1000)
-                logger.warning(f"Orchestrator tool {tool_name} failed: {exc}")
-                tool_results.append({"tool": tool_name, "status": "error", "error": str(exc)})
+                safe_err = redact_secrets(exc)
+                logger.warning(f"Orchestrator tool {tool_name} failed: {safe_err}")
+                tool_results.append({"tool": tool_name, "status": "error", "error": safe_err})
                 activity_timeline.append(
                     {
                         "tool": tool_name,
                         "status": "failed",
-                        "summary": f"{tool_name} could not complete: {str(exc)[:100]}",
+                        "summary": f"{tool_name} could not complete: {safe_err[:100]}",
                         "duration_ms": str(elapsed),
                     }
                 )
 
-        # Step 3: Synthesize concise, grounded response
+        # Step 3: Synthesize concise, grounded response via Central Model Router
         status = "success"
         error_msg: Optional[str] = None
         suggested_followups: list[str] = []
+        routed_meta: Optional[dict[str, Any]] = None
 
         try:
-            answer_text, suggested_followups = await self._synthesize_response(
+            answer_text, suggested_followups, routed_meta = await self._synthesize_response(
                 message=message,
                 subject=subject,
                 material=material,
@@ -245,10 +176,24 @@ class NovaStudyOrchestrator:
                 tool_results=tool_results,
                 citations=citations,
                 generated_quiz=generated_quiz,
+                task_type=turn.task_type,
+                complexity=turn.complexity,
+                escalation_reason=turn.escalation_reason,
+                user_id=user_id,
             )
+            if routed_meta:
+                fb_note = " (fallback)" if routed_meta.get("fallback_used") else ""
+                activity_timeline.append(
+                    {
+                        "tool": "model_router",
+                        "status": "completed",
+                        "summary": f"Routed synthesis to {routed_meta['provider']} ({routed_meta['model']}){fb_note}",
+                        "duration_ms": str(routed_meta.get("latency_ms", 0)),
+                    }
+                )
         except Exception as exc:
             status = "error"
-            error_msg = str(exc)
+            error_msg = redact_secrets(exc)
             raise
 
         # Step 4: Persist session turn & agent execution log
@@ -286,7 +231,7 @@ class NovaStudyOrchestrator:
                 session_id,
                 user_id,
                 message[:500],
-                intent,
+                turn.intent,
                 json.dumps(activity_timeline),
                 len(activity_timeline),
                 latency_ms,
@@ -298,13 +243,15 @@ class NovaStudyOrchestrator:
 
         return {
             "session_id": session_id,
-            "intent": intent,
+            "intent": turn.intent,
             "answer": answer_text,
             "citations": citations,
             "activity_timeline": activity_timeline,
             "suggested_followups": suggested_followups,
             "generated_quiz": generated_quiz,
             "latency_ms": latency_ms,
+            "routed_provider": routed_meta["provider"] if routed_meta else None,
+            "routed_model": routed_meta["model"] if routed_meta else None,
         }
 
     async def _synthesize_response(
@@ -318,7 +265,11 @@ class NovaStudyOrchestrator:
         tool_results: list[dict[str, Any]],
         citations: list[dict[str, Any]],
         generated_quiz: Optional[dict[str, Any]],
-    ) -> tuple[str, list[str]]:
+        task_type: TaskType,
+        complexity: ComplexityTier,
+        escalation_reason: Optional[str],
+        user_id: str,
+    ) -> tuple[str, list[str], Optional[dict[str, Any]]]:
         if generated_quiz:
             q_count = generated_quiz.get("question_count", 0)
             return (
@@ -327,22 +278,16 @@ class NovaStudyOrchestrator:
                     "What concepts does this quiz focus on?",
                     "Explain the hardest topic from this quiz in simple terms",
                 ],
+                None,
             )
 
         subject_label = subject["name"] if subject else "General Study"
-        depth_instruction = {
-            "simple": "Use simple, intuitive language, short paragraphs, and a clear everyday analogy.",
-            "standard": "Provide a clear structured explanation with key points, an example, and inline citations.",
-            "detailed": "Provide an in-depth explanation with step-by-step reasoning, an example, common misconceptions to avoid, and inline citations.",
-        }[depth]
-
         has_rag_chunks = any(
             tr["tool"] == "retrieve_study_material" and tr["status"] == "ok" and tr["output"].get("count", 0) > 0
             for tr in tool_results
         )
         non_rag_results = [tr for tr in tool_results if tr["tool"] != "retrieve_study_material"]
 
-        # If a student asks a question and no uploaded chunks exist for that subject/query
         if (
             any(tr["tool"] == "retrieve_study_material" for tr in tool_results)
             and not has_rag_chunks
@@ -354,23 +299,25 @@ class NovaStudyOrchestrator:
                     "How do I upload study materials?",
                     "What file formats are supported?",
                 ],
+                None,
             )
 
-        if not is_gemini_configured():
-            # Honest deterministic response using tool outputs when Gemini API key is absent
+        if not model_router.is_any_provider_configured():
             if citations:
                 excerpts = "\n\n".join(
                     f"- **[{c['citation']}]**: {c['excerpt']}..." for c in citations[:3]
                 )
                 return (
-                    f"**Gemini API key is not configured**, so AI synthesis is unavailable. However, here are the most relevant excerpts retrieved directly from your **{subject_label}** materials:\n\n{excerpts}",
-                    ["Configure GEMINI_API_KEY in backend .env to enable full tutor explanations."],
+                    f"**No AI provider API keys are configured**, so AI synthesis is unavailable. However, here are the most relevant excerpts retrieved directly from your **{subject_label}** materials:\n\n{excerpts}",
+                    ["Configure GEMINI_API_KEY, GROQ_API_KEY, or NVIDIA_API_KEY in backend .env to enable full tutor explanations."],
+                    None,
                 )
             for tr in tool_results:
                 if tr["status"] == "ok":
                     return (
                         f"Here is the deterministic learning data retrieved for **{subject_label}**:\n\n```json\n{json.dumps(tr['output'], indent=2)[:1500]}\n```",
                         [],
+                        None,
                     )
 
         recent_turns = "\n".join(
@@ -382,47 +329,44 @@ class NovaStudyOrchestrator:
                 for tr in tool_results
             ],
             indent=2,
-        )[:10_000]
+        )[:9_500]
 
-        prompt = f"""Subject: {subject_label}
-{f"Focused Material: {material['title']}" if material else ""}
-Explanation Depth: {depth} ({depth_instruction})
-
-Recent Conversation:
-{recent_turns or "(new session)"}
-
-Student Request:
-{message}
-
-Tool Results (ground truth from student's materials and learning profile):
-{tool_context}
-
-Respond with JSON only:
-{{
-  "answer": "Markdown-formatted tutor response grounded ONLY in the Tool Results. Cite sources inline as [Title (p. X)] or [Title (Slide Y)] whenever using study material excerpts. If the uploaded materials do not contain the answer, state that explicitly instead of guessing.",
-  "suggested_followups": ["2-3 concise follow-up questions the student might ask next"]
-}}"""
-
-        result = await gemini_client.generate_json(
-            prompt,
-            system_instruction=(
-                "You are Nova Study's adaptive AI Tutor. Never fabricate facts or citations outside the provided Tool Results. "
-                "Keep explanations clear, supportive, and tailored to the requested depth."
-            ),
-            temperature=0.25,
-            max_output_tokens=1600,
+        prompt = build_tutor_synthesis_prompt(
+            subject_label=subject_label,
+            material_title=material["title"] if material else None,
+            depth=depth,
+            recent_turns=recent_turns,
+            student_message=message,
+            tool_context_json=tool_context,
         )
-        if isinstance(result, dict):
-            answer = str(result.get("answer") or "").strip()
-            followups = [
-                str(f).strip()
-                for f in (result.get("suggested_followups") or [])
-                if str(f).strip()
-            ][:3]
-            if answer:
-                return answer, followups
 
-        return "I processed your request, but could not format the explanation cleanly. Please try asking again.", []
+        ai_resp = await model_router.route_request(
+            AIRequest(
+                task=task_type,
+                prompt=prompt,
+                system_instruction=TUTOR_SYSTEM_PROMPT,
+                temperature=0.25,
+                max_output_tokens=1600,
+                expect_json=True,
+                complexity=complexity,
+                cache_kind=f"tutor_{depth}" if not history else None,
+                cache_ttl_hours=6,
+                user_id=user_id,
+                escalation_reason=escalation_reason,
+            )
+        )
+        validated = validate_tutor_payload(ai_resp.parsed_json)
+        followups = [str(f).strip() for f in validated.suggested_followups if str(f).strip()][:3]
+        return (
+            validated.answer.strip(),
+            followups,
+            {
+                "provider": ai_resp.provider,
+                "model": ai_resp.model,
+                "latency_ms": ai_resp.latency_ms,
+                "fallback_used": ai_resp.fallback_used,
+            },
+        )
 
 
 orchestrator = NovaStudyOrchestrator()

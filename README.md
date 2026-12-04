@@ -22,7 +22,7 @@ Nova Study is an Adaptive AI Learning Assistant that helps students organize cou
 - **Backend:** Python 3.11–3.12, FastAPI, Uvicorn, Pydantic v2, Loguru.
 - **Persistence & Search:** Async SQLite (`aiosqlite` in WAL mode) + SQLite FTS5 BM25 + NumPy cosine similarity.
 - **Document Extraction:** `pypdf`, `python-pptx`, `python-docx`, `Pillow` (optional `rapidocr-onnxruntime` for offline image OCR).
-- **AI Integration:** Google Gemini Free-Tier API (`google-genai`) with configurable models, request timeouts, exponential backoff, response caching, and quota-exhaustion protection.
+- **AI Intelligence Router:** Multi-provider model routing across **Google Gemini**, **GroqCloud**, and **NVIDIA NIM** with empirical task matching, circuit breakers, exponential backoff with jitter, response caching, request deduplication, prompt-injection sanitization, and per-provider usage telemetry.
 
 ---
 
@@ -71,9 +71,16 @@ Configure the key settings in `.env`:
 
 | Variable | Description | Default |
 |---|---|---|
-| `GEMINI_API_KEY` | Backend Google Gemini API key | *(required for AI Tutor & quiz generation)* |
+| `GEMINI_API_KEY` | Backend Google Gemini API key | *(optional if Groq/NVIDIA set)* |
 | `GEMINI_MODEL` | Gemini generation model | `gemini-2.5-flash` |
-| `GEMINI_EMBEDDING_MODEL` | Gemini embedding model | `gemini-embedding-001` |
+| `GEMINI_EMBEDDING_MODEL` | Gemini embedding model (3072-dim) | `gemini-embedding-001` |
+| `GROQ_API_KEY` | Backend GroqCloud API key | *(optional if Gemini/NVIDIA set)* |
+| `GROQ_MODEL` / `GROQ_REASONING_MODEL` | Groq fast & deep-reasoning models | `qwen/qwen3.8-27b` / `openai/gpt-oss-120b` |
+| `NVIDIA_API_KEY` | Backend NVIDIA NIM API key | *(optional if Gemini/Groq set)* |
+| `NVIDIA_MODEL` / `NVIDIA_REASONING_MODEL` | NVIDIA NIM fast & deep-reasoning models | `nvidia/nemotron-3.5-bolt-e4b` / `nvidia/nemotron-3.5-super-vl-120b-a12b` |
+| `NVIDIA_EMBEDDING_MODEL` | NVIDIA NIM fallback embedding model (2048-dim) | `nvidia/nemotron-3.5-embed-1b` |
+| `AI_PRIMARY_PROVIDER` | Primary routing preference (`auto`, `gemini`, `groq`, `nvidia`) | `auto` |
+| `AI_FALLBACK_ENABLED` | Automatic schema-preserving cross-provider fallback | `true` |
 | `NOVA_STUDY_DATA_DIR` | Directory for uploads and local caches | `./data` |
 | `DATABASE_PATH` | SQLite database file location | `./data/nova_study.db` |
 | `NOVA_STUDY_PASSWORD` | Optional bearer password for UI & API | *(empty = authentication disabled)* |

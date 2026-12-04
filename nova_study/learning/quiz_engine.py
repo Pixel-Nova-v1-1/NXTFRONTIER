@@ -6,7 +6,17 @@ from typing import Any, Optional
 
 from loguru import logger
 
-from nova_study.ai.gemini_client import gemini_client, is_gemini_configured
+from nova_study.ai.base import AIRequest, ComplexityTier, TaskType
+from nova_study.ai.model_router import model_router
+from nova_study.ai.prompt_registry import (
+    EVAL_SYSTEM_PROMPT,
+    QUIZ_SYSTEM_PROMPT,
+    build_quiz_generation_prompt,
+    build_short_answer_eval_prompt,
+)
+from nova_study.ai.response_validator import validate_quiz_payload, validate_short_answer_eval
+from nova_study.ai.security import redact_secrets
+from nova_study.ai.task_classifier import classify_short_answer_complexity
 from nova_study.config import DEFAULT_USER_ID
 from nova_study.database.connection import (
     db_execute,
@@ -106,59 +116,32 @@ async def generate_adaptive_quiz(
         f"[{c.citation_label}]\n{c.content[:1200]}" for c in chunks
     )
 
-    avoid_section = (
-        "\nAvoid repeating or rephrasing these recent questions:\n- "
-        + "\n- ".join(avoid_prompts)
-        if avoid_prompts
-        else ""
+    prompt = build_quiz_generation_prompt(
+        subject_name=subject["name"],
+        difficulty=difficulty,
+        num_questions=num_questions,
+        question_types=qtypes,
+        focus_label=concept_name or topic,
+        avoid_prompts=avoid_prompts,
+        context_block=context_block,
     )
 
-    prompt = f"""Generate exactly {num_questions} educational assessment questions for a student studying '{subject['name']}'.
-Difficulty: {difficulty}.
-Allowed question types: {', '.join(qtypes)}.
-{f"Focus topic/concept: {concept_name or topic}." if (concept_name or topic) else ""}
-{avoid_section}
-
-Study Material Context:
-{context_block}
-
-Return a JSON object with this exact schema:
-{{
-  "title": "Short quiz title",
-  "questions": [
-    {{
-      "question_type": "mcq" | "true_false" | "short_answer",
-      "concept_name": "Short concept name tested by this question",
-      "difficulty": "{difficulty}",
-      "prompt": "Clear question text",
-      "options": ["Option A", "Option B", "Option C", "Option D"],
-      "correct_answer": "Exact text of the correct option (or 'True'/'False' for true_false, or ideal concise answer for short_answer)",
-      "explanation": "Concise educational explanation grounded in the material",
-      "source_reference": "Citation label from context, e.g. Lecture1.pdf (p. 2)"
-    }}
-  ]
-}}
-
-Rules:
-- Base EVERY question strictly on the Study Material Context provided above.
-- For true_false, options MUST be ["True", "False"].
-- For short_answer, options MUST be [].
-- For mcq, provide 4 distinct plausible options and correct_answer MUST match one option verbatim.
-"""
-
-    generated = await gemini_client.generate_json(
-        prompt,
-        system_instruction="You are an expert educational assessment designer. Output valid JSON only.",
-        temperature=0.25,
-        max_output_tokens=2600,
+    ai_resp = await model_router.route_request(
+        AIRequest(
+            task=TaskType.QUIZ_GENERATION,
+            prompt=prompt,
+            system_instruction=QUIZ_SYSTEM_PROMPT,
+            temperature=0.25,
+            max_output_tokens=2600,
+            expect_json=True,
+            complexity=ComplexityTier.STANDARD,
+        )
     )
-
-    raw_questions = generated.get("questions") if isinstance(generated, dict) else None
-    if not isinstance(raw_questions, list) or not raw_questions:
-        raise InvalidInputError("Quiz generation produced no valid questions. Please try again.")
+    validated_quiz = validate_quiz_payload(ai_resp.parsed_json)
+    raw_questions = [q.model_dump() for q in validated_quiz.questions]
 
     quiz_id = new_id("quiz")
-    quiz_title = str(generated.get("title") or f"{subject['name']} ({difficulty.title()}) Quiz").strip()[:140]
+    quiz_title = str(validated_quiz.title or f"{subject['name']} ({difficulty.title()}) Quiz").strip()[:140]
     now = now_iso()
 
     deduped_rows: list[tuple[Any, ...]] = []
@@ -294,37 +277,40 @@ def _score_objective_answer(question_type: str, student_answer: str, correct_ans
 async def _evaluate_short_answer(
     prompt: str, expected: str, student_answer: str
 ) -> tuple[bool, float, str, str]:
-    """Use Gemini selectively for descriptive answers, with deterministic overlap fallback if needed."""
+    """Route descriptive short-answer evaluation to the fastest capable model, escalating ambiguous answers."""
     if not student_answer.strip():
         return False, 0.0, "No answer was submitted.", "unanswered"
 
-    if is_gemini_configured():
+    if model_router.is_any_provider_configured():
         try:
-            eval_prompt = f"""Evaluate this student's short-answer response fairly.
-Question: {prompt}
-Reference Answer: {expected}
-Student Answer: {student_answer}
-
-Return JSON only:
-{{
-  "score": 0.0 to 1.0,
-  "is_correct": true or false (true if score >= 0.65),
-  "feedback": "1-2 concise sentences of constructive feedback",
-  "mistake_category": "none" | "incomplete_explanation" | "conceptual_misunderstanding" | "terminology_error"
-}}"""
-            res = await gemini_client.generate_json(
-                eval_prompt,
-                system_instruction="You are a fair educational grader. Return valid JSON only.",
-                temperature=0.1,
-                max_output_tokens=250,
+            complexity, esc_reason = classify_short_answer_complexity(prompt, expected, student_answer)
+            eval_prompt = build_short_answer_eval_prompt(
+                prompt=prompt,
+                expected=expected,
+                student_answer=student_answer,
             )
-            score = max(0.0, min(1.0, float(res.get("score", 0.0))))
-            is_correct = bool(res.get("is_correct", score >= 0.65))
-            feedback = str(res.get("feedback") or "Evaluated against reference answer.").strip()
-            cat = str(res.get("mistake_category") or ("none" if is_correct else "conceptual_misunderstanding"))
+            ai_resp = await model_router.route_request(
+                AIRequest(
+                    task=TaskType.SHORT_ANSWER_EVAL,
+                    prompt=eval_prompt,
+                    system_instruction=EVAL_SYSTEM_PROMPT,
+                    temperature=0.1,
+                    max_output_tokens=300,
+                    expect_json=True,
+                    complexity=complexity,
+                    cache_kind="short_eval",
+                    cache_ttl_hours=24,
+                    escalation_reason=esc_reason,
+                )
+            )
+            validated = validate_short_answer_eval(ai_resp.parsed_json)
+            score = max(0.0, min(1.0, float(validated.score)))
+            is_correct = bool(validated.is_correct)
+            feedback = str(validated.feedback or "Evaluated against reference answer.").strip()
+            cat = str(validated.mistake_category or ("none" if is_correct else "conceptual_misunderstanding"))
             return is_correct, round(score, 2), feedback, cat
         except Exception as exc:
-            logger.warning(f"Gemini short-answer grading fell back to keyword overlap: {exc}")
+            logger.warning(f"AI short-answer grading fell back to keyword overlap: {redact_secrets(exc)}")
 
     # Deterministic token overlap fallback when Gemini is unavailable
     exp_words = {w for w in expected.lower().split() if len(w) > 3}

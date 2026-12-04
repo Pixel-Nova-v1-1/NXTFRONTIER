@@ -291,5 +291,25 @@ export interface SettingsData {
     configured: boolean
     model: string
     embedding_model: string
+    routing_mode?: string
+    fallback_enabled?: boolean
+    configured_providers?: string[]
+    providers?: Record<
+      string,
+      {
+        configured: boolean
+        available: boolean
+        default_model: string
+        reasoning_model: string
+      }
+    >
+    usage_by_provider?: Array<{
+      provider: string
+      total_requests: number
+      successful_requests: number
+      cached_hits: number
+      fallback_requests: number
+      avg_latency_ms?: number | null
+    }>
   }
 }

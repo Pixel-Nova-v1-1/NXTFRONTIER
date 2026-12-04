@@ -29,6 +29,9 @@ def isolated_db(tmp_path, monkeypatch):
     monkeypatch.setattr("nova_study.config.UPLOADS_FOLDER", str(uploads_dir))
     monkeypatch.setattr("api.routers.materials.UPLOADS_FOLDER", str(uploads_dir))
     monkeypatch.setenv("GEMINI_API_KEY", "")
+    monkeypatch.setenv("GOOGLE_API_KEY", "")
+    monkeypatch.setenv("GROQ_API_KEY", "")
+    monkeypatch.setenv("NVIDIA_API_KEY", "")
     return db_file
 
 

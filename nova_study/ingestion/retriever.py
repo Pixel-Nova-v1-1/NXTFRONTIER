@@ -8,7 +8,8 @@ from typing import List, Optional
 import numpy as np
 from loguru import logger
 
-from nova_study.ai.gemini_client import gemini_client, is_gemini_configured
+from nova_study.ai.model_router import model_router
+from nova_study.ai.security import redact_secrets
 from nova_study.config import MAX_RETRIEVED_CHUNKS
 from nova_study.database.connection import db_fetch_all
 
@@ -122,13 +123,29 @@ async def retrieve_relevant_chunks(
         except Exception as exc:
             logger.debug(f"FTS5 lookup skipped: {exc}")
 
-    # 2. Vector cosine similarity via NumPy (only if chunks have embeddings and Gemini is configured)
+    # 2. Vector cosine similarity via NumPy (matches stored vector dimension to compatible embedding provider)
     vec_ranks: dict[str, int] = {}
     vec_scores: dict[str, float] = {}
     embedded_rows = [r for r in rows if r.get("embedding_json")]
-    if embedded_rows and is_gemini_configured():
+    has_embed_provider = any(
+        p in model_router.configured_providers() for p in ("gemini", "nvidia")
+    )
+    if embedded_rows and has_embed_provider:
         try:
-            q_vecs = await gemini_client.embed_texts([query])
+            existing_dim: Optional[int] = None
+            try:
+                sample_vec = json.loads(embedded_rows[0]["embedding_json"])
+                if isinstance(sample_vec, list) and sample_vec:
+                    existing_dim = len(sample_vec)
+            except Exception:
+                existing_dim = None
+
+            emb_resp = await model_router.route_embeddings(
+                [query],
+                input_type="query",
+                preferred_dimension=existing_dim,
+            )
+            q_vecs = emb_resp.vectors
             if q_vecs and q_vecs[0]:
                 q_arr = np.array(q_vecs[0], dtype=np.float32)
                 q_norm = np.linalg.norm(q_arr)
@@ -152,7 +169,7 @@ async def retrieve_relevant_chunks(
                         vec_ranks[cid] = idx
                         vec_scores[cid] = sim
         except Exception as exc:
-            logger.warning(f"Vector similarity retrieval fell back to keyword search: {exc}")
+            logger.warning(f"Vector similarity retrieval fell back to keyword search: {redact_secrets(exc)}")
 
     # 3. Reciprocal Rank Fusion + token overlap tiebreaker
     query_terms = set(re.findall(r"[a-zA-Z0-9]{2,}", query.lower()))

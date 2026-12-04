@@ -272,8 +272,33 @@ CREATE INDEX IF NOT EXISTS idx_mistakes_concept ON mistake_records(concept_id);
 CREATE INDEX IF NOT EXISTS idx_recs_user_status ON learning_recommendations(user_id, status);
 """
 
+MIGRATION_2_SQL = """
+CREATE TABLE IF NOT EXISTS ai_usage_logs (
+    id TEXT PRIMARY KEY,
+    user_id TEXT NOT NULL DEFAULT 'student_default',
+    provider TEXT NOT NULL,
+    model TEXT NOT NULL,
+    task TEXT NOT NULL,
+    request_timestamp TEXT NOT NULL,
+    input_tokens INTEGER,
+    output_tokens INTEGER,
+    latency_ms INTEGER NOT NULL DEFAULT 0,
+    success INTEGER NOT NULL DEFAULT 1,
+    cached INTEGER NOT NULL DEFAULT 0,
+    fallback_reason TEXT,
+    escalation_reason TEXT,
+    estimated_cost_usd REAL,
+    error_type TEXT,
+    created_at TEXT NOT NULL
+);
+
+CREATE INDEX IF NOT EXISTS idx_ai_usage_provider_ts ON ai_usage_logs(provider, created_at);
+CREATE INDEX IF NOT EXISTS idx_ai_usage_task ON ai_usage_logs(task);
+"""
+
 MIGRATIONS: list[tuple[int, str]] = [
     (1, MIGRATION_1_SQL),
+    (2, MIGRATION_2_SQL),
 ]
 
 

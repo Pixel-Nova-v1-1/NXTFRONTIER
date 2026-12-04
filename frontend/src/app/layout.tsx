@@ -42,6 +42,7 @@ export default function RootLayout({
       </head>
       <body
         className={`${inter.variable} ${jakarta.variable} ${jetbrainsMono.variable} font-sans`}
+        suppressHydrationWarning
       >
         <ErrorBoundary>
           <ThemeProvider>

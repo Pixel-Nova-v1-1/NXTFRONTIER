@@ -1,7 +1,8 @@
-"""Classify Gemini and external AI exceptions into Nova Study domain errors."""
+"""Provider-agnostic exception classifier with strict secret redaction."""
 
 from loguru import logger
 
+from nova_study.ai.security import redact_secrets
 from nova_study.exceptions import (
     AuthenticationError,
     ConfigurationError,
@@ -14,62 +15,110 @@ from nova_study.exceptions import (
 )
 
 
-def classify_error(exception: BaseException) -> tuple[type[NovaStudyError], str]:
-    """Map raw SDK/network exceptions into user-friendly domain exceptions."""
+def classify_error(
+    exception: BaseException,
+    provider: str = "AI provider",
+) -> tuple[type[NovaStudyError], str]:
+    """Map raw SDK/HTTP exceptions into redacted, user-friendly Nova Study domain exceptions."""
+    label = {
+        "gemini": "Google Gemini",
+        "groq": "GroqCloud",
+        "nvidia": "NVIDIA NIM",
+    }.get(provider.lower(), provider)
+
     if isinstance(exception, NovaStudyError):
-        return type(exception), str(exception)
+        return type(exception), redact_secrets(str(exception))
 
-    raw = str(exception)
-    lowered = f"{type(exception).__name__.lower()}: {raw.lower()}"
+    safe_raw = redact_secrets(str(exception))
+    lowered = f"{type(exception).__name__.lower()}: {safe_raw.lower()}"
 
-    if any(k in lowered for k in ("api_key_invalid", "invalid api key", "unauthorized", "401", "permission_denied", "403")):
+    if any(
+        k in lowered
+        for k in (
+            "api_key_invalid",
+            "invalid api key",
+            "invalid_api_key",
+            "unauthorized",
+            "http 401",
+            "status 401",
+            " 401 ",
+            "permission_denied",
+            "http 403",
+            "status 403",
+        )
+    ):
         return (
             AuthenticationError,
-            "Gemini API authentication failed. Verify GEMINI_API_KEY on the backend.",
+            f"{label} authentication failed. Verify the corresponding API key in your backend .env file.",
         )
 
-    if any(k in lowered for k in ("resource_exhausted", "quota", "daily limit", "insufficient_quota")):
+    if any(
+        k in lowered
+        for k in (
+            "resource_exhausted",
+            "quota",
+            "daily limit",
+            "insufficient_quota",
+            "tokens per day",
+            "requests per day",
+        )
+    ):
         return (
             QuotaExhaustedError,
-            "Gemini free-tier quota is currently exhausted. Your study materials and progress are safely saved — please retry once quota resets.",
+            f"{label} free-tier quota is currently exhausted. Your study materials and progress are safely saved.",
         )
 
-    if any(k in lowered for k in ("429", "rate limit", "too many requests")):
+    if any(k in lowered for k in ("429", "rate limit", "rate_limit", "too many requests")):
         return (
             RateLimitError,
-            "Gemini API rate limit reached. Please wait a few seconds and try again.",
+            f"{label} rate limit reached. Retrying or switching provider automatically.",
         )
 
-    if any(k in lowered for k in ("model not found", "404", "not found for api version")):
+    if any(
+        k in lowered
+        for k in (
+            "model not found",
+            "model_not_found",
+            "http 404",
+            "status 404",
+            "not found for api version",
+            "no longer available",
+            "http 410",
+            "end of life",
+        )
+    ):
         return (
             ConfigurationError,
-            "Configured Gemini model was not found. Check GEMINI_MODEL in your backend environment.",
+            f"Configured {label} model is unavailable on this account. Check model settings in backend .env.",
         )
 
-    if any(k in lowered for k in ("timeout", "timed out")):
+    if any(k in lowered for k in ("timeout", "timed out", "deadline_exceeded", "deadline expired")):
         return (
             NetworkError,
-            "The AI request timed out. Please try again with a shorter question or smaller selection.",
+            f"{label} request timed out before completion.",
         )
 
-    if any(k in lowered for k in ("connect", "dns", "network")):
+    if any(k in lowered for k in ("connect", "dns", "network", "connection error")):
         return (
             NetworkError,
-            "Could not reach Gemini API. Check your internet connection and try again.",
+            f"Could not reach {label}. Check network connectivity.",
         )
 
-    if any(k in lowered for k in ("context length", "token limit", "maximum context", "too large")):
+    if any(
+        k in lowered
+        for k in ("context length", "context_length", "token limit", "maximum context", "too large", "413")
+    ):
         return (
             ContextLengthExceededError,
-            "The study context exceeded the model's input limit. Try scoping to a specific material.",
+            f"Input exceeded {label}'s context window. Try scoping to a specific study material.",
         )
 
-    if any(k in lowered for k in ("500", "502", "503", "unavailable", "overloaded")):
+    if any(k in lowered for k in ("500", "502", "503", "504", "unavailable", "overloaded", "bad gateway")):
         return (
             ExternalServiceError,
-            "Gemini service is temporarily busy. Please try again shortly.",
+            f"{label} service is temporarily unavailable.",
         )
 
-    logger.warning(f"Unclassified Gemini/external error ({type(exception).__name__}): {raw}")
-    truncated = raw if len(raw) <= 180 else raw[:180] + "..."
-    return ExternalServiceError, f"AI service error: {truncated}"
+    logger.warning(f"Unclassified {label} error ({type(exception).__name__}): {safe_raw[:200]}")
+    truncated = safe_raw if len(safe_raw) <= 180 else safe_raw[:180] + "..."
+    return ExternalServiceError, f"{label} error: {truncated}"
