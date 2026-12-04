@@ -9,7 +9,6 @@ import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
 import { AlertCircle, CheckCircle2, Eye, EyeOff } from 'lucide-react'
-import { LoadingSpinner } from '@/components/common/LoadingSpinner'
 import { NovaLogo } from '@/components/common/NovaLogo'
 
 function PasswordInput(props: Omit<ComponentProps<typeof Input>, 'type' | 'className'>) {
@@ -61,7 +60,7 @@ export function LoginForm() {
   if (!authInitialized || isAuthenticated) {
     return (
       <div className="min-h-screen flex items-center justify-center bg-background">
-        <LoadingSpinner />
+        <p role="status" className="sr-only">Checking your session</p>
       </div>
     )
   }

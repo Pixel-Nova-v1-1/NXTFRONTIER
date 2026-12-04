@@ -1,0 +1,547 @@
+/*
+ * Cube animation from Uiverse.io by InfinityLoopGames.
+ * From Uiverse.io by Admin12121 - https://uiverse.io/Admin12121/black-sheep-17
+ * MIT License, Copyright (c) Admin12121 (Admin12121)
+ */
+
+.cube-loader {
+  --cube-ink: #000;
+  --cube-surface: var(--loader-surface, var(--background));
+  display: inline-flex;
+  align-items: center;
+  gap: .5rem;
+  flex-shrink: 0;
+}
+
+:root.dark .cube-loader,
+:root[data-theme='dark'] .cube-loader {
+  --cube-ink: #fff;
+}
+
+.cube-loader__viewport {
+  --scene-scale: .3;
+  display: block;
+  position: relative;
+  width: calc(340px * var(--scene-scale));
+  height: calc(320px * var(--scene-scale));
+  overflow: hidden;
+  isolation: isolate;
+}
+
+.cube-loader--sm .cube-loader__viewport { --scene-scale: .12; }
+.cube-loader--lg .cube-loader__viewport { --scene-scale: .44; }
+
+.cube-loader__scene {
+  display: block;
+  --duration: 3s;
+  --primary: var(--cube-ink);
+  --primary-light: color-mix(in srgb, var(--cube-ink) 72%, var(--cube-surface));
+  --primary-rgba: transparent;
+  width: 200px;
+  height: 320px;
+  position: absolute;
+  top: 0;
+  left: 50%;
+  /* Assemble at the source dimensions, then scale all faces together. */
+  transform-origin: top center;
+  transform: translateX(-50%) scale(var(--scene-scale));
+  transform-style: preserve-3d;
+}
+
+.cube-loader__scene:before, .cube-loader__scene:after {
+  --r: 20.5deg;
+  content: "";
+  width: 320px;
+  height: 140px;
+  position: absolute;
+  right: 32%;
+  bottom: -11px;
+
+  background: var(--cube-surface);
+  transform: translateZ(200px) rotate(var(--r));
+  animation: cube-loader-mask var(--duration) linear forwards infinite;
+}
+
+.cube-loader__scene:after {
+  --r: -20.5deg;
+  right: auto;
+  left: 32%;
+}
+
+.cube-loader__scene .cube-loader-ground {
+  position: absolute;
+  left: -50px;
+  bottom: -120px;
+  transform-style: preserve-3d;
+  transform: rotateY(-47deg) rotateX(-15deg) rotateZ(15deg) scale(1);
+}
+
+.cube-loader__scene .cube-loader-ground > span {
+  display: block;
+  transform: rotateX(90deg) rotateY(0deg) translate(-48px, -120px) translateZ(100px) scale(0);
+  width: 200px;
+  height: 200px;
+  background: var(--primary);
+  background: linear-gradient(45deg, var(--primary) 0%, var(--primary) 50%, var(--primary-light) 50%, var(--primary-light) 100%);
+  transform-style: preserve-3d;
+  animation: cube-loader-ground var(--duration) linear forwards infinite;
+}
+
+.cube-loader__scene .cube-loader-ground > span:before, .cube-loader__scene .cube-loader-ground > span:after {
+  --rx: 90deg;
+  --ry: 0deg;
+  --x: 44px;
+  --y: 162px;
+  --z: -50px;
+  content: "";
+  width: 156px;
+  height: 300px;
+  opacity: 0;
+  background: linear-gradient(var(--primary), var(--primary-rgba));
+  position: absolute;
+  transform: rotateX(var(--rx)) rotateY(var(--ry)) translate(var(--x), var(--y)) translateZ(var(--z));
+  animation: cube-loader-ground-shine var(--duration) linear forwards infinite;
+}
+
+.cube-loader__scene .cube-loader-ground > span:after {
+  --rx: 90deg;
+  --ry: 90deg;
+  --x: 0;
+  --y: 177px;
+  --z: 150px;
+}
+
+.cube-loader__scene .box {
+  --x: 0;
+  --y: 0;
+  position: absolute;
+  animation: var(--duration) linear forwards infinite;
+  transform: translate(var(--x), var(--y));
+}
+
+.cube-loader__scene .box > span {
+  display: block;
+  background-color: var(--primary);
+  width: 48px;
+  height: 48px;
+  position: relative;
+  transform-style: preserve-3d;
+  animation: var(--duration) ease forwards infinite;
+  transform: rotateY(-47deg) rotateX(-15deg) rotateZ(15deg) scale(0);
+}
+
+.cube-loader__scene .box > span:before, .cube-loader__scene .box > span:after {
+  --rx: 90deg;
+  --ry: 0deg;
+  --z: 24px;
+  --y: -24px;
+  --x: 0;
+  content: "";
+  position: absolute;
+  inset: 0;
+  width: inherit;
+  height: inherit;
+  transform: rotateX(var(--rx)) rotateY(var(--ry)) translate(var(--x), var(--y)) translateZ(var(--z));
+  background-color: color-mix(in srgb, var(--primary) var(--face-ink, 76%), var(--cube-surface));
+}
+
+.cube-loader__scene .box > span:after {
+  --rx: 0deg;
+  --ry: 90deg;
+  --x: 24px;
+  --y: 0;
+  --face-ink: 88%;
+}
+
+.cube-loader__scene .box.box0 {
+  --x: -220px;
+  --y: -120px;
+  left: 58px;
+  top: 108px;
+}
+
+.cube-loader__scene .box.box1 {
+  --x: -260px;
+  --y: 120px;
+  left: 25px;
+  top: 120px;
+}
+
+.cube-loader__scene .box.box2 {
+  --x: 120px;
+  --y: -190px;
+  left: 58px;
+  top: 64px;
+}
+
+.cube-loader__scene .box.box3 {
+  --x: 280px;
+  --y: -40px;
+  left: 91px;
+  top: 120px;
+}
+
+.cube-loader__scene .box.box4 {
+  --x: 60px;
+  --y: 200px;
+  left: 58px;
+  top: 132px;
+}
+
+.cube-loader__scene .box.box5 {
+  --x: -220px;
+  --y: -120px;
+  left: 25px;
+  top: 76px;
+}
+
+.cube-loader__scene .box.box6 {
+  --x: -260px;
+  --y: 120px;
+  left: 91px;
+  top: 76px;
+}
+
+.cube-loader__scene .box.box7 {
+  --x: -240px;
+  --y: 200px;
+  left: 58px;
+  top: 87px;
+}
+
+.cube-loader__scene .box0 {
+  animation-name: cube-loader-box-move0;
+}
+
+.cube-loader__scene .box0 > span {
+  animation-name: cube-loader-box-scale0;
+}
+
+.cube-loader__scene .box1 {
+  animation-name: cube-loader-box-move1;
+}
+
+.cube-loader__scene .box1 > span {
+  animation-name: cube-loader-box-scale1;
+}
+
+.cube-loader__scene .box2 {
+  animation-name: cube-loader-box-move2;
+}
+
+.cube-loader__scene .box2 > span {
+  animation-name: cube-loader-box-scale2;
+}
+
+.cube-loader__scene .box3 {
+  animation-name: cube-loader-box-move3;
+}
+
+.cube-loader__scene .box3 > span {
+  animation-name: cube-loader-box-scale3;
+}
+
+.cube-loader__scene .box4 {
+  animation-name: cube-loader-box-move4;
+}
+
+.cube-loader__scene .box4 > span {
+  animation-name: cube-loader-box-scale4;
+}
+
+.cube-loader__scene .box5 {
+  animation-name: cube-loader-box-move5;
+}
+
+.cube-loader__scene .box5 > span {
+  animation-name: cube-loader-box-scale5;
+}
+
+.cube-loader__scene .box6 {
+  animation-name: cube-loader-box-move6;
+}
+
+.cube-loader__scene .box6 > span {
+  animation-name: cube-loader-box-scale6;
+}
+
+.cube-loader__scene .box7 {
+  animation-name: cube-loader-box-move7;
+}
+
+.cube-loader__scene .box7 > span {
+  animation-name: cube-loader-box-scale7;
+}
+
+@keyframes cube-loader-box-move0 {
+  12% {
+    transform: translate(var(--x), var(--y));
+  }
+
+  25%, 52% {
+    transform: translate(0, 0);
+  }
+
+  80% {
+    transform: translate(0, -32px);
+  }
+
+  90%, 100% {
+    transform: translate(0, 188px);
+  }
+}
+
+@keyframes cube-loader-box-scale0 {
+  6% {
+    transform: rotateY(-47deg) rotateX(-15deg) rotateZ(15deg) scale(0);
+  }
+
+  14%, 100% {
+    transform: rotateY(-47deg) rotateX(-15deg) rotateZ(15deg) scale(1);
+  }
+}
+
+@keyframes cube-loader-box-move1 {
+  16% {
+    transform: translate(var(--x), var(--y));
+  }
+
+  29%, 52% {
+    transform: translate(0, 0);
+  }
+
+  80% {
+    transform: translate(0, -32px);
+  }
+
+  90%, 100% {
+    transform: translate(0, 188px);
+  }
+}
+
+@keyframes cube-loader-box-scale1 {
+  10% {
+    transform: rotateY(-47deg) rotateX(-15deg) rotateZ(15deg) scale(0);
+  }
+
+  18%, 100% {
+    transform: rotateY(-47deg) rotateX(-15deg) rotateZ(15deg) scale(1);
+  }
+}
+
+@keyframes cube-loader-box-move2 {
+  20% {
+    transform: translate(var(--x), var(--y));
+  }
+
+  33%, 52% {
+    transform: translate(0, 0);
+  }
+
+  80% {
+    transform: translate(0, -32px);
+  }
+
+  90%, 100% {
+    transform: translate(0, 188px);
+  }
+}
+
+@keyframes cube-loader-box-scale2 {
+  14% {
+    transform: rotateY(-47deg) rotateX(-15deg) rotateZ(15deg) scale(0);
+  }
+
+  22%, 100% {
+    transform: rotateY(-47deg) rotateX(-15deg) rotateZ(15deg) scale(1);
+  }
+}
+
+@keyframes cube-loader-box-move3 {
+  24% {
+    transform: translate(var(--x), var(--y));
+  }
+
+  37%, 52% {
+    transform: translate(0, 0);
+  }
+
+  80% {
+    transform: translate(0, -32px);
+  }
+
+  90%, 100% {
+    transform: translate(0, 188px);
+  }
+}
+
+@keyframes cube-loader-box-scale3 {
+  18% {
+    transform: rotateY(-47deg) rotateX(-15deg) rotateZ(15deg) scale(0);
+  }
+
+  26%, 100% {
+    transform: rotateY(-47deg) rotateX(-15deg) rotateZ(15deg) scale(1);
+  }
+}
+
+@keyframes cube-loader-box-move4 {
+  28% {
+    transform: translate(var(--x), var(--y));
+  }
+
+  41%, 52% {
+    transform: translate(0, 0);
+  }
+
+  80% {
+    transform: translate(0, -32px);
+  }
+
+  90%, 100% {
+    transform: translate(0, 188px);
+  }
+}
+
+@keyframes cube-loader-box-scale4 {
+  22% {
+    transform: rotateY(-47deg) rotateX(-15deg) rotateZ(15deg) scale(0);
+  }
+
+  30%, 100% {
+    transform: rotateY(-47deg) rotateX(-15deg) rotateZ(15deg) scale(1);
+  }
+}
+
+@keyframes cube-loader-box-move5 {
+  32% {
+    transform: translate(var(--x), var(--y));
+  }
+
+  45%, 52% {
+    transform: translate(0, 0);
+  }
+
+  80% {
+    transform: translate(0, -32px);
+  }
+
+  90%, 100% {
+    transform: translate(0, 188px);
+  }
+}
+
+@keyframes cube-loader-box-scale5 {
+  26% {
+    transform: rotateY(-47deg) rotateX(-15deg) rotateZ(15deg) scale(0);
+  }
+
+  34%, 100% {
+    transform: rotateY(-47deg) rotateX(-15deg) rotateZ(15deg) scale(1);
+  }
+}
+
+@keyframes cube-loader-box-move6 {
+  36% {
+    transform: translate(var(--x), var(--y));
+  }
+
+  49%, 52% {
+    transform: translate(0, 0);
+  }
+
+  80% {
+    transform: translate(0, -32px);
+  }
+
+  90%, 100% {
+    transform: translate(0, 188px);
+  }
+}
+
+@keyframes cube-loader-box-scale6 {
+  30% {
+    transform: rotateY(-47deg) rotateX(-15deg) rotateZ(15deg) scale(0);
+  }
+
+  38%, 100% {
+    transform: rotateY(-47deg) rotateX(-15deg) rotateZ(15deg) scale(1);
+  }
+}
+
+@keyframes cube-loader-box-move7 {
+  40% {
+    transform: translate(var(--x), var(--y));
+  }
+
+  52%, 53% {
+    transform: translate(0, 0);
+  }
+
+  80% {
+    transform: translate(0, -32px);
+  }
+
+  90%, 100% {
+    transform: translate(0, 188px);
+  }
+}
+
+@keyframes cube-loader-box-scale7 {
+  34% {
+    transform: rotateY(-47deg) rotateX(-15deg) rotateZ(15deg) scale(0);
+  }
+
+  42%, 100% {
+    transform: rotateY(-47deg) rotateX(-15deg) rotateZ(15deg) scale(1);
+  }
+}
+
+@keyframes cube-loader-ground {
+  0%, 65% {
+    transform: rotateX(90deg) rotateY(0deg) translate(-48px, -120px) translateZ(100px) scale(0);
+  }
+
+  75%, 90% {
+    transform: rotateX(90deg) rotateY(0deg) translate(-48px, -120px) translateZ(100px) scale(1);
+  }
+
+  100% {
+    transform: rotateX(90deg) rotateY(0deg) translate(-48px, -120px) translateZ(100px) scale(0);
+  }
+}
+
+@keyframes cube-loader-ground-shine {
+  0%, 70% {
+    opacity: 0;
+  }
+
+  75%, 87% {
+    opacity: 0.2;
+  }
+
+  100% {
+    opacity: 0;
+  }
+}
+
+@keyframes cube-loader-mask {
+  0%, 65% {
+    opacity: 0;
+  }
+
+  66%, 100% {
+    opacity: 1;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .cube-loader__scene *,
+  .cube-loader__scene *::before,
+  .cube-loader__scene *::after,
+  .cube-loader__scene::before,
+  .cube-loader__scene::after {
+    animation-delay: -1.5s !important;
+    animation-play-state: paused !important;
+  }
+}

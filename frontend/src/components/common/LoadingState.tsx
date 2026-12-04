@@ -1,7 +1,7 @@
 'use client'
 
 import { cn } from '@/lib/utils'
-import { PixelLoading } from './PixelLoading'
+import { LoadingSpinner } from './LoadingSpinner'
 
 interface LoadingStateProps {
   label?: string
@@ -23,7 +23,7 @@ export function LoadingState({
         aria-live="polite"
         className={cn('inline-flex items-center gap-2 text-xs text-muted-foreground', className)}
       >
-        <PixelLoading size="sm" label={label} />
+        <LoadingSpinner size="sm" label={label} />
         <span>{label}</span>
       </div>
     )
@@ -34,11 +34,11 @@ export function LoadingState({
       role="status"
       aria-live="polite"
       className={cn(
-        'flex flex-col items-center justify-center rounded-2xl border border-border/70 bg-card/60 px-6 py-10 text-center gap-2',
+        'flex flex-col items-center justify-center rounded-2xl border border-border/70 bg-card px-6 py-10 text-center gap-2 [--loader-surface:var(--card)]',
         className,
       )}
     >
-      <PixelLoading size="md" label={label} />
+      <LoadingSpinner size="md" label={label} />
       <p className="text-sm font-medium text-foreground">{label}</p>
       {description && <p className="text-xs text-muted-foreground max-w-md">{description}</p>}
     </div>

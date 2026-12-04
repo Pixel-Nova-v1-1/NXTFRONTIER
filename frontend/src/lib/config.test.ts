@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
-import { getApiUrl, resetConfig } from './config'
+import { getApiUrl, getConfig, resetConfig } from './config'
 
 describe('Config Priority', () => {
   const originalEnv = process.env
@@ -15,8 +15,28 @@ describe('Config Priority', () => {
   })
 
   afterEach(() => {
+    vi.useRealTimers()
     process.env = originalEnv
     global.fetch = originalFetch
+  })
+
+  it('shares concurrent checks, reuses a recent result and checks again after expiry', async () => {
+    vi.useFakeTimers()
+    fetchMock.mockResolvedValue({ ok: true, json: async () => ({}) })
+    await Promise.all([getConfig(), getApiUrl(), getConfig()])
+    await getConfig()
+    expect(fetchMock).toHaveBeenCalledTimes(2)
+    vi.advanceTimersByTime(60_001)
+    await getConfig()
+    expect(fetchMock).toHaveBeenCalledTimes(4)
+  })
+
+  it('can reconnect after a failed configuration check', async () => {
+    fetchMock.mockResolvedValueOnce({ ok: true, json: async () => ({}) })
+      .mockResolvedValueOnce({ ok: false, status: 503 })
+    await expect(getConfig()).rejects.toThrow('503')
+    fetchMock.mockResolvedValue({ ok: true, json: async () => ({ dbStatus: 'online' }) })
+    await expect(getConfig()).resolves.toMatchObject({ dbStatus: 'online' })
   })
 
   it('should prioritize runtime config over everything else', async () => {

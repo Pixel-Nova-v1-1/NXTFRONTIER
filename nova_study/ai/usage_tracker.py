@@ -181,6 +181,8 @@ async def deduplicated_call(dedupe_key: str, coro_factory: Callable[[], Awaitabl
     except BaseException as exc:
         if not fut.done():
             fut.set_exception(exc)
+            # The caller receives the exception below even when no duplicate is waiting.
+            fut.exception()
         raise
     finally:
         _inflight_requests.pop(dedupe_key, None)

@@ -4,23 +4,30 @@ const BUILD_TIME = new Date().toISOString()
 
 let config: AppConfig | null = null
 let configPromise: Promise<AppConfig> | null = null
+let checkedAt = 0
+const CONFIG_TTL_MS = 60_000
 
 export async function getApiUrl(): Promise<string> {
   if (config) return config.apiUrl
-  if (configPromise) {
-    const cfg = await configPromise
-    return cfg.apiUrl
-  }
-  configPromise = fetchConfig()
-  const cfg = await configPromise
+  const cfg = await getConfig()
   return cfg.apiUrl
 }
 
 export async function getConfig(): Promise<AppConfig> {
-  if (config) return config
-  if (configPromise) return await configPromise
-  configPromise = fetchConfig()
-  return await configPromise
+  if (config && Date.now() - checkedAt < CONFIG_TTL_MS) return config
+  if (configPromise) return configPromise
+  const request = fetchConfig()
+  configPromise = request
+  try {
+    const result = await request
+    if (configPromise === request) {
+      config = result
+      checkedAt = Date.now()
+    }
+    return result
+  } finally {
+    if (configPromise === request) configPromise = null
+  }
 }
 
 async function fetchConfig(): Promise<AppConfig> {
@@ -45,7 +52,7 @@ async function fetchConfig(): Promise<AppConfig> {
   }
 
   const data: BackendConfigResponse = await response.json()
-  config = {
+  return {
     apiUrl: baseUrl,
     version: data.version || '1.0.0',
     buildTime: BUILD_TIME,
@@ -57,7 +64,6 @@ async function fetchConfig(): Promise<AppConfig> {
     geminiConfigured: data.geminiConfigured,
     geminiModel: data.geminiModel,
   }
-  return config
 }
 
 export function resetConfig(): void {
