@@ -16,6 +16,8 @@ describe('GET /config', () => {
     process.env = { ...originalEnv }
     delete process.env.API_URL
     delete process.env.NEXT_PUBLIC_API_URL
+    delete process.env.INTERNAL_API_URL
+    delete process.env.VERCEL
   })
 
   afterEach(() => {
@@ -34,6 +36,21 @@ describe('GET /config', () => {
     const body = await response.json()
 
     expect(body.apiUrl).toBe('https://configured.example.com')
+  })
+
+  it('uses the current Vercel origin when API requests are proxied internally', async () => {
+    process.env.API_URL = 'https://nova-study-frontend.vercel.app'
+    process.env.INTERNAL_API_URL = 'https://nova-study-api.onrender.com'
+    process.env.VERCEL = '1'
+    const request = makeRequest({
+      host: 'nova-study-frontend-pb7x118li-zestay.vercel.app',
+      'x-forwarded-proto': 'https',
+    })
+
+    const response = await GET(request)
+    const body = await response.json()
+
+    expect(body.apiUrl).toBe('https://nova-study-frontend-pb7x118li-zestay.vercel.app')
   })
 
   it('auto-detects from a well-formed Host header', async () => {

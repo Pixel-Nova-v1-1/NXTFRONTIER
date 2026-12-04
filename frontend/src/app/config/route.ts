@@ -48,6 +48,8 @@ function extractHostname(hostHeader: string): string | null {
  * - API_URL: Where the browser/client should make API requests (public/external URL)
  * - INTERNAL_API_URL: Where Next.js server-side should proxy API requests (internal URL)
  *   Default: http://localhost:5055 (used by Next.js rewrites in next.config.ts)
+ * - On Vercel with INTERNAL_API_URL set, API requests use the current frontend
+ *   origin so the browser uses the same-origin rewrite to reach the backend.
  *
  * Why two different variables?
  * - API_URL: Used by browser clients, can be https://your-domain.com or http://server-ip:5055
@@ -61,10 +63,13 @@ function extractHostname(hostHeader: string): string | null {
  * This allows the same Docker image to work in different deployment scenarios.
  */
 export async function GET(request: NextRequest) {
-  // Priority 1: Check if API_URL is explicitly set
+  const useVercelProxy = process.env.VERCEL === '1' && Boolean(process.env.INTERNAL_API_URL)
+
+  // A fixed API_URL can point at a different Vercel alias than the one the
+  // browser is using, causing cross-origin requests that the API rejects.
   const envApiUrl = process.env.API_URL || process.env.NEXT_PUBLIC_API_URL
 
-  if (envApiUrl) {
+  if (envApiUrl && !useVercelProxy) {
     return NextResponse.json({
       apiUrl: envApiUrl,
     })
@@ -90,9 +95,9 @@ export async function GET(request: NextRequest) {
       const hostname = extractHostname(hostHeader)
 
       if (hostname && isValidHostname(hostname)) {
-        // hostname already carries brackets for IPv6 literals, so this
-        // yields e.g. http://[::1]:5055, not a mangled http://::1:5055
-        const apiUrl = `${proto}://${hostname}:5055`
+        // Vercel proxies /api/* through Next.js, so keep requests on the
+        // frontend origin. Other deployments serve the API on port 5055.
+        const apiUrl = `${proto}://${hostname}${useVercelProxy ? '' : ':5055'}`
 
         console.log(`[runtime-config] Auto-detected API URL: ${apiUrl} (proto=${proto}, host=${hostHeader})`)
 
