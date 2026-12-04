@@ -20,6 +20,7 @@ from api.routers import (
     ai_system,
     assessments,
     auth,
+    classroom,
     config,
     dashboard,
     history,
@@ -129,6 +130,7 @@ app.add_middleware(
         "/redoc",
         "/api/auth/status",
         "/api/config",
+        "/api/classroom/oauth/callback",
     ],
 )
 app.add_middleware(MaxBodySizeMiddleware, max_body_size=MAX_UPLOAD_SIZE_BYTES)
@@ -213,6 +215,7 @@ async def nova_study_error_handler(request: Request, exc: NovaStudyError):
 
 
 app.include_router(auth.router, prefix="/api")
+app.include_router(classroom.router, prefix="/api")
 app.include_router(config.router, prefix="/api")
 app.include_router(ai_system.router, prefix="/api")
 app.include_router(dashboard.router, prefix="/api")

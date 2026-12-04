@@ -10,6 +10,7 @@ Nova Study is an Adaptive AI Learning Assistant that helps students organize cou
 
 - **Subject & Concept Organization:** Create subjects, define or auto-extract concepts, and model prerequisite relationships (e.g., *Algebra → Quadratic Equations*).
 - **Study Material Ingestion:** Upload **PDF**, **PPTX**, **DOCX**, **TXT**, **Markdown**, and **Images** (via local offline OCR). Preserves exact page and slide numbers on every indexed chunk.
+- **Google Classroom Integration:** Connect with Google OAuth, browse active courses and assignments, and import assignment briefs plus attached Google Docs/PDFs into the searchable study library.
 - **Grounded AI Tutor (Central Orchestrator):** Answers questions strictly from uploaded study materials using hybrid retrieval (SQLite FTS5 BM25 + NumPy cosine similarity), inline page/slide citations, adjustable explanation depth (`Simple`, `Standard`, `Detailed`), suggested follow-ups, and a concise tool-activity timeline across 10 controlled learning tools.
 - **Adaptive Assessments:** Batched quiz generation (`Multiple Choice`, `True/False`, `Short Answer`) with question deduplication, deterministic Python scoring for objective items, selective Gemini grading for descriptive answers, and source-linked explanations.
 - **Mastery & Knowledge-Gap Detection:** Evidence-weighted multi-attempt mastery calculation, recurring misconception tracking, weak-prerequisite gating, and prioritized learning recommendations with clear explanations.
@@ -87,6 +88,20 @@ Configure the key settings in `.env`:
 | `NOVA_STUDY_MAX_UPLOAD_SIZE_MB` | Maximum upload body size in MB | `50` |
 | `API_HOST` / `API_PORT` | FastAPI bind host and port | `127.0.0.1` / `5055` |
 | `INTERNAL_API_URL` | Upstream FastAPI URL for Next.js `/api/*` proxy | `http://127.0.0.1:5055` |
+| `GOOGLE_CLASSROOM_CLIENT_ID` / `GOOGLE_CLASSROOM_CLIENT_SECRET` | Google OAuth web application credentials (backend only) | *(unset = Classroom disabled)* |
+| `GOOGLE_CLASSROOM_REDIRECT_URI` | OAuth callback URL registered with Google | `http://localhost:5055/api/classroom/oauth/callback` |
+| `GOOGLE_CLASSROOM_FRONTEND_URL` | Frontend origin used after Google authorization | `http://localhost:3000` |
+
+### Google Classroom Setup
+
+1. In [Google Cloud Console](https://console.cloud.google.com/), create/select a project and enable both the **Google Classroom API** and **Google Drive API**.
+2. Configure the OAuth consent screen and declare `classroom.courses.readonly`, `classroom.coursework.me.readonly`, and `drive.readonly`. While testing, add your Google account as a test user.
+3. Create an OAuth client ID with application type **Web application**. Add this authorized redirect URI exactly:
+   `http://localhost:5055/api/classroom/oauth/callback`
+4. Put the client ID and secret in the backend `.env` as `GOOGLE_CLASSROOM_CLIENT_ID` and `GOOGLE_CLASSROOM_CLIENT_SECRET`. Set the redirect URI and frontend URL if your local ports or deployment URLs differ, then restart the backend.
+5. In Nova Study, open **Google Classroom** and connect your Google account. If you had already connected Classroom before enabling Drive imports, choose **Update Drive permission** to consent to the additional scope.
+
+The integration requests read-only access to courses, the signed-in student's coursework, and Google Drive. Google Drive's `drive.readonly` scope technically permits reading all files in that user's Drive; Nova Study only requests files attached to the selected Classroom coursework and imports Google Docs and PDFs. Other attachments remain links in the assignment brief. The imported notes and files are searchable through Nova Study. The integration does not submit work or change grades. Google classifies `drive.readonly` as a restricted scope; public deployment may require OAuth verification and a security assessment. See Google's [Drive scope guidance](https://developers.google.com/workspace/drive/api/guides/api-specific-auth).
 
 ---
 

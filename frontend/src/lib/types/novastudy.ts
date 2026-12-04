@@ -314,6 +314,7 @@ export interface SettingsData {
   }
 }
 
+<<<<<<< Updated upstream
 export interface MindMapNode {
   id: string
   label: string
@@ -343,4 +344,51 @@ export interface MindMapSummary {
 
 export interface MindMapDetail extends MindMapSummary {
   root_node: MindMapNode
+=======
+export interface ClassroomStatus {
+  configured: boolean
+  connected: boolean
+  connected_at?: string | null
+}
+
+export interface ClassroomCourse {
+  id: string
+  name: string
+  section?: string | null
+  description?: string | null
+  alternate_link?: string | null
+}
+
+export interface ClassroomCoursework {
+  id: string
+  course_id: string
+  title: string
+  description?: string | null
+  state?: string | null
+  due_date?: { year?: number; month?: number; day?: number } | null
+  materials: Array<Record<string, unknown>>
+  alternate_link?: string | null
+  already_imported: boolean
+}
+
+export interface ClassroomImportResponse {
+  already_imported: boolean
+  imported_attachment_count: number
+  imported_materials: Array<
+    Pick<
+      StudyMaterial,
+      | 'id'
+      | 'subject_id'
+      | 'title'
+      | 'file_name'
+      | 'file_type'
+      | 'file_size'
+      | 'page_count'
+      | 'processing_status'
+      | 'processing_error'
+      | 'created_at'
+      | 'updated_at'
+    >
+  >
+>>>>>>> Stashed changes
 }

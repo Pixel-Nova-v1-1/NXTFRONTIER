@@ -8,7 +8,11 @@ import {
   CheckSquare,
   Compass,
   FileText,
+<<<<<<< Updated upstream
   GitFork,
+=======
+  GraduationCap,
+>>>>>>> Stashed changes
   History,
   LayoutDashboard,
   LogOut,
@@ -50,6 +54,7 @@ const NAV_SECTIONS: Array<{
     items: [
       { name: 'My Subjects', href: '/subjects', icon: BookOpen },
       { name: 'Study Materials', href: '/materials', icon: FileText },
+      { name: 'Google Classroom', href: '/classroom', icon: GraduationCap },
       { name: 'AI Tutor', href: '/tutor', icon: BotMessageSquare },
       { name: 'Mind Maps', href: '/mind-map', icon: GitFork },
       { name: 'Assessments', href: '/assessments', icon: CheckSquare },

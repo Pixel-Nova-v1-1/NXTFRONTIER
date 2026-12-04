@@ -1,6 +1,10 @@
 import apiClient from '@/lib/api/client'
 import type {
   AttemptSummary,
+  ClassroomCourse,
+  ClassroomCoursework,
+  ClassroomImportResponse,
+  ClassroomStatus,
   Concept,
   DashboardData,
   KnowledgeGap,
@@ -253,6 +257,7 @@ export const novaApi = {
     return data
   },
 
+<<<<<<< Updated upstream
   // NotebookLM-style Mind Maps
   listMindMaps: async (subjectId?: string, materialId?: string): Promise<MindMapSummary[]> => {
     const { data } = await apiClient.get('/mind-maps', {
@@ -281,6 +286,41 @@ export const novaApi = {
   },
   deleteMindMap: async (id: string) => {
     const { data } = await apiClient.delete(`/mind-maps/${id}`)
+=======
+  // Google Classroom
+  getClassroomStatus: async (): Promise<ClassroomStatus> => {
+    const { data } = await apiClient.get('/classroom/status')
+    return data
+  },
+  startClassroomOAuth: async (): Promise<{ authorization_url: string }> => {
+    const { data } = await apiClient.get('/classroom/oauth/start')
+    return data
+  },
+  disconnectClassroom: async () => {
+    const { data } = await apiClient.delete('/classroom/connection')
+    return data
+  },
+  listClassroomCourses: async (): Promise<ClassroomCourse[]> => {
+    const { data } = await apiClient.get('/classroom/courses')
+    return data
+  },
+  listClassroomCoursework: async (
+    courseId: string,
+    subjectId: string
+  ): Promise<ClassroomCoursework[]> => {
+    const { data } = await apiClient.get(
+      `/classroom/courses/${encodeURIComponent(courseId)}/coursework`,
+      { params: { subject_id: subjectId } }
+    )
+    return data
+  },
+  importClassroomCoursework: async (payload: {
+    course_id: string
+    coursework_id: string
+    subject_id: string
+  }): Promise<ClassroomImportResponse> => {
+    const { data } = await apiClient.post('/classroom/import', payload)
+>>>>>>> Stashed changes
     return data
   },
 }
