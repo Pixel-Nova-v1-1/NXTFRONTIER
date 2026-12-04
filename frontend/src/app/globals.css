@@ -228,3 +228,8 @@
     content: none !important;
   }
 }
+
+[data-nextjs-dev-overlay],
+nextjs-portal {
+  display: none !important;
+}
