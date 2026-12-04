@@ -12,7 +12,7 @@ import { PageHeader } from '@/components/common/PageHeader'
 import { Card, CardContent } from '@/components/ui/card'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
-import { PixelLoading } from '@/components/common/PixelLoading'
+import { LoadingSpinner } from '@/components/common/LoadingSpinner'
 import { Badge } from '@/components/ui/badge'
 import {
   Select,
@@ -241,7 +241,7 @@ export default function MindMapPage() {
               >
                 {generating ? (
                   <>
-                    <PixelLoading size="sm" label="Generating mind map" />
+                    <LoadingSpinner size="sm" label="Generating mind map" />
                     Mapping...
                   </>
                 ) : (

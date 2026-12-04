@@ -33,7 +33,7 @@ describe('formatApiError', () => {
         { loc: ['body', 'password'], msg: 'Password must have at least 6 characters', input: 'short' },
         { loc: ['body', 'email'], msg: 'Email is required' },
       ],
-    })).toBe('Password must have at least 6 characters Email is required')
+    })).toBe('Password must have at least 6 characters; Email is required')
   })
 
   it('uses the supplied fallback when validation details have no readable messages', () => {

@@ -2,7 +2,7 @@
 
 import { cn } from '@/lib/utils'
 import type { OperationLifecycle, ProgressMode } from '@/services/progress/progressTypes'
-import { PixelLoading } from './PixelLoading'
+import { LoadingSpinner } from './LoadingSpinner'
 
 interface ProgressIndicatorProps {
   percent: number
@@ -31,7 +31,7 @@ export function ProgressIndicator({
 
   if (variant === 'ring') {
     return (
-      <PixelLoading
+      <LoadingSpinner
         className={cn(isFailed && 'text-destructive', isCancelled && 'opacity-60', className)}
         label={label || 'Operation progress'}
         progress={isIndeterminate ? undefined : safePercent}

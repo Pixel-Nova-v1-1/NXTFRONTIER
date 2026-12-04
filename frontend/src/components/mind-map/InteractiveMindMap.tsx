@@ -20,7 +20,7 @@ import { cn } from '@/lib/utils'
 import { Button } from '@/components/ui/button'
 import { Badge } from '@/components/ui/badge'
 import { Input } from '@/components/ui/input'
-import { PixelLoading } from '@/components/common/PixelLoading'
+import { LoadingSpinner } from '@/components/common/LoadingSpinner'
 
 interface PositionedNode {
   node: MindMapNode
@@ -644,7 +644,7 @@ export function InteractiveMindMap({
               >
                 {expandingNodeId === selectedPositioned.node.id ? (
                   <>
-                    <PixelLoading size="sm" label="Expanding subtopics" />
+                    <LoadingSpinner size="sm" label="Expanding subtopics" />
                     Expanding Subtopics...
                   </>
                 ) : (
