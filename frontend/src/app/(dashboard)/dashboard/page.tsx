@@ -5,11 +5,13 @@ import Link from 'next/link'
 import { useRouter } from 'next/navigation'
 import { ArrowUpRight, Play } from 'lucide-react'
 import { useDashboard, useMaterials } from '@/lib/hooks/use-novastudy'
+import { useAuth } from '@/lib/hooks/use-auth'
 import { MasteryBadge } from '@/components/common/PageHeader'
 import { Button } from '@/components/ui/button'
 import { Progress } from '@/components/ui/progress'
 import { LoadingState } from '@/components/common/LoadingState'
 import { buildYoutubeRecommendations } from '@/lib/utils/youtube-recommendations'
+import { DashboardTour } from '@/components/onboarding/DashboardTour'
 
 const STUDIO_TOOLS = [
   {
@@ -180,6 +182,7 @@ const STUDIO_TOOLS = [
 
 export default function DashboardPage() {
   const router = useRouter()
+  const { user } = useAuth()
   const [selectedSubjectId, setSelectedSubjectId] = useState<string | undefined>(undefined)
   const [promptInput, setPromptInput] = useState('')
 
@@ -222,6 +225,7 @@ export default function DashboardPage() {
 
   return (
     <div className="mx-auto flex h-full max-w-[1440px] flex-col gap-5 p-4 sm:p-6">
+      <DashboardTour userKey={user?.email || user?.id || student.name} ready={true} />
       {/* Top Notebook Header */}
       <div className="flex flex-col gap-4 border-b border-border pb-4 lg:flex-row lg:items-center lg:justify-between">
         <div>
@@ -241,7 +245,7 @@ export default function DashboardPage() {
               Add Source
             </Button>
           </Link>
-          <Link href="/classroom">
+          <Link href="/classroom" data-tour="classroom">
             <Button variant="outline" size="sm" className="rounded-full">
               Classroom
             </Button>
@@ -288,7 +292,7 @@ export default function DashboardPage() {
       {/* 3-Panel Notebook Workspace */}
       <div className="grid flex-1 grid-cols-1 gap-5 lg:grid-cols-12">
         {/* LEFT PANEL: Sources */}
-        <section className="flex flex-col rounded-2xl border border-border bg-card lg:col-span-3">
+        <section data-tour="sources" className="flex flex-col rounded-2xl border border-border bg-card lg:col-span-3">
           <div className="flex items-center justify-between border-b border-border px-4 py-3.5">
             <div className="flex items-center gap-2">
               <h2 className="text-sm font-semibold text-foreground">Sources</h2>
@@ -317,7 +321,7 @@ export default function DashboardPage() {
                       Upload
                     </Button>
                   </Link>
-                  <Link href="/classroom">
+                  <Link href="/classroom" data-tour="classroom">
                     <Button size="sm" variant="ghost" className="h-7 rounded-full text-xs">
                       Classroom
                     </Button>
@@ -365,7 +369,7 @@ export default function DashboardPage() {
         </section>
 
         {/* CENTER PANEL: Overview + Ask Tutor */}
-        <section className="flex flex-col justify-between gap-4 rounded-2xl border border-border bg-card p-5 lg:col-span-5">
+        <section data-tour="next-steps" className="flex flex-col justify-between gap-4 rounded-2xl border border-border bg-card p-5 lg:col-span-5">
           <div className="space-y-5">
             <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
               <div className="rounded-xl border border-border bg-muted/30 p-3">
@@ -472,6 +476,7 @@ export default function DashboardPage() {
 
           <Link
             href="/tutor"
+            data-tour="ai-tutor"
             className="flex w-full items-center justify-center gap-2 rounded-full bg-primary px-4 py-2.5 text-xs font-medium text-primary-foreground transition-colors hover:bg-primary/90"
           >
             Go to AI Tutor
@@ -479,7 +484,7 @@ export default function DashboardPage() {
         </section>
 
         {/* RIGHT PANEL: Studio */}
-        <section className="flex flex-col gap-4 rounded-2xl border border-border bg-card p-4 lg:col-span-4">
+        <section data-tour="studio" className="flex flex-col gap-4 rounded-2xl border border-border bg-card p-4 lg:col-span-4">
           <div className="flex items-center justify-between border-b border-border pb-3">
             <h2 className="text-sm font-semibold text-foreground">Studio</h2>
             <Link

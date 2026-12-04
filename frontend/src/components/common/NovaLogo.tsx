@@ -1,3 +1,4 @@
+import Link from 'next/link'
 import { cn } from '@/lib/utils'
 
 export function NovaLogo({
@@ -8,7 +9,7 @@ export function NovaLogo({
   compact?: boolean
 }) {
   return (
-    <div className={cn('flex items-center gap-2.5', className)}>
+    <Link href="/" className={cn('flex items-center gap-2.5 text-left', className)}>
       <img
         src="/nova-logo-mark.png"
         alt="Nova Study logo"
@@ -17,7 +18,7 @@ export function NovaLogo({
         className="h-[34px] w-[34px] shrink-0 object-contain"
       />
       {!compact && (
-        <div className="flex flex-col leading-none">
+        <div className="flex flex-col items-start text-left leading-none">
           <span className="font-display text-[15px] font-bold tracking-tight text-foreground">
             Nova <span className="text-[#5b21b6] dark:text-[#a78bfa]">Study</span>
           </span>
@@ -26,6 +27,6 @@ export function NovaLogo({
           </span>
         </div>
       )}
-    </div>
+    </Link>
   )
 }
