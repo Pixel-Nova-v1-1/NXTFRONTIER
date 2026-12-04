@@ -1,0 +1,253 @@
+import apiClient from '@/lib/api/client'
+import type {
+  AttemptSummary,
+  Concept,
+  DashboardData,
+  KnowledgeGap,
+  LearningRecommendation,
+  MistakeRecord,
+  PrerequisiteEdge,
+  QuizDetail,
+  QuizSubmitResponse,
+  QuizSummary,
+  SettingsData,
+  StudyMaterial,
+  Subject,
+  SubjectDetail,
+  TutorSessionDetail,
+  TutorSessionSummary,
+  TutorTurnResponse,
+} from '@/lib/types/novastudy'
+
+export const novaApi = {
+  // Dashboard
+  getDashboard: async (): Promise<DashboardData> => {
+    const { data } = await apiClient.get('/dashboard')
+    return data
+  },
+
+  // Subjects & Concepts
+  listSubjects: async (): Promise<Subject[]> => {
+    const { data } = await apiClient.get('/subjects')
+    return data
+  },
+  getSubject: async (id: string): Promise<SubjectDetail> => {
+    const { data } = await apiClient.get(`/subjects/${id}`)
+    return data
+  },
+  createSubject: async (payload: {
+    name: string
+    description?: string
+    color_token?: string
+    exam_date?: string | null
+  }): Promise<Subject> => {
+    const { data } = await apiClient.post('/subjects', payload)
+    return data
+  },
+  updateSubject: async (
+    id: string,
+    payload: { name?: string; description?: string; color_token?: string; exam_date?: string | null }
+  ): Promise<SubjectDetail> => {
+    const { data } = await apiClient.put(`/subjects/${id}`, payload)
+    return data
+  },
+  deleteSubject: async (id: string) => {
+    const { data } = await apiClient.delete(`/subjects/${id}`)
+    return data
+  },
+  createConcept: async (
+    subjectId: string,
+    payload: { name: string; description?: string; difficulty?: 'easy' | 'medium' | 'hard' }
+  ) => {
+    const { data } = await apiClient.post(`/subjects/${subjectId}/concepts`, payload)
+    return data
+  },
+  deleteConcept: async (conceptId: string) => {
+    const { data } = await apiClient.delete(`/concepts/${conceptId}`)
+    return data
+  },
+  extractConcepts: async (subjectId: string, materialId?: string) => {
+    const { data } = await apiClient.post(
+      `/subjects/${subjectId}/concepts/extract`,
+      null,
+      { params: materialId ? { material_id: materialId } : undefined }
+    )
+    return data
+  },
+  addPrerequisite: async (payload: {
+    concept_id: string
+    prerequisite_concept_id: string
+    strength?: 'required' | 'recommended'
+  }) => {
+    const { data } = await apiClient.post('/prerequisites', payload)
+    return data
+  },
+  removePrerequisite: async (id: string) => {
+    const { data } = await apiClient.delete(`/prerequisites/${id}`)
+    return data
+  },
+
+  // Study Materials
+  listMaterials: async (subjectId?: string): Promise<StudyMaterial[]> => {
+    const { data } = await apiClient.get('/materials', {
+      params: subjectId ? { subject_id: subjectId } : undefined,
+    })
+    return data
+  },
+  getMaterial: async (id: string): Promise<StudyMaterial> => {
+    const { data } = await apiClient.get(`/materials/${id}`)
+    return data
+  },
+  uploadMaterial: async (formData: FormData): Promise<StudyMaterial> => {
+    const { data } = await apiClient.post('/materials/upload', formData)
+    return data
+  },
+  reprocessMaterial: async (id: string): Promise<StudyMaterial> => {
+    const { data } = await apiClient.post(`/materials/${id}/reprocess`)
+    return data
+  },
+  deleteMaterial: async (id: string) => {
+    const { data } = await apiClient.delete(`/materials/${id}`)
+    return data
+  },
+
+  // AI Tutor
+  sendTutorMessage: async (payload: {
+    message: string
+    subject_id?: string | null
+    material_id?: string | null
+    session_id?: string | null
+    explanation_depth?: 'simple' | 'standard' | 'detailed'
+  }): Promise<TutorTurnResponse> => {
+    const { data } = await apiClient.post('/tutor/message', payload)
+    return data
+  },
+  listTutorSessions: async (subjectId?: string): Promise<TutorSessionSummary[]> => {
+    const { data } = await apiClient.get('/tutor/sessions', {
+      params: subjectId ? { subject_id: subjectId } : undefined,
+    })
+    return data
+  },
+  getTutorSession: async (id: string): Promise<TutorSessionDetail> => {
+    const { data } = await apiClient.get(`/tutor/sessions/${id}`)
+    return data
+  },
+  deleteTutorSession: async (id: string) => {
+    const { data } = await apiClient.delete(`/tutor/sessions/${id}`)
+    return data
+  },
+
+  // Assessments
+  listQuizzes: async (subjectId?: string): Promise<QuizSummary[]> => {
+    const { data } = await apiClient.get('/assessments/quizzes', {
+      params: subjectId ? { subject_id: subjectId } : undefined,
+    })
+    return data
+  },
+  getQuiz: async (id: string): Promise<QuizDetail> => {
+    const { data } = await apiClient.get(`/assessments/quizzes/${id}`)
+    return data
+  },
+  generateQuiz: async (payload: {
+    subject_id: string
+    material_id?: string | null
+    concept_id?: string | null
+    topic?: string | null
+    difficulty: 'easy' | 'medium' | 'hard'
+    num_questions: number
+    question_types: Array<'mcq' | 'true_false' | 'short_answer'>
+  }): Promise<QuizDetail> => {
+    const { data } = await apiClient.post('/assessments/generate', payload)
+    return data
+  },
+  submitQuiz: async (
+    quizId: string,
+    payload: {
+      answers: Array<{ question_id: string; student_answer: string }>
+      time_taken_seconds: number
+    }
+  ): Promise<QuizSubmitResponse> => {
+    const { data } = await apiClient.post(`/assessments/quizzes/${quizId}/submit`, payload)
+    return data
+  },
+  listAttempts: async (subjectId?: string): Promise<AttemptSummary[]> => {
+    const { data } = await apiClient.get('/assessments/attempts', {
+      params: subjectId ? { subject_id: subjectId } : undefined,
+    })
+    return data
+  },
+
+  // Knowledge Map & Gaps
+  getKnowledgeMap: async (subjectId?: string): Promise<{
+    summary: {
+      total_concepts: number
+      mastered: number
+      developing: number
+      weak: number
+      not_started: number
+    }
+    concepts: Concept[]
+    prerequisites: PrerequisiteEdge[]
+    gaps: KnowledgeGap[]
+  }> => {
+    const { data } = await apiClient.get('/knowledge-map', {
+      params: subjectId ? { subject_id: subjectId } : undefined,
+    })
+    return data
+  },
+
+  // Learning Path
+  getLearningPath: async (
+    subjectId?: string,
+    refresh = false
+  ): Promise<{
+    recommended: LearningRecommendation[]
+    completed: LearningRecommendation[]
+  }> => {
+    const { data } = await apiClient.get('/learning-path', {
+      params: {
+        ...(subjectId ? { subject_id: subjectId } : {}),
+        ...(refresh ? { refresh: true } : {}),
+      },
+    })
+    return data
+  },
+  completeRecommendation: async (id: string) => {
+    const { data } = await apiClient.post(`/learning-path/${id}/complete`)
+    return data
+  },
+
+  // Learning History
+  getHistory: async (subjectId?: string): Promise<{
+    quiz_history: AttemptSummary[]
+    study_sessions: TutorSessionSummary[]
+    recurring_mistakes: MistakeRecord[]
+    progress_timeline: Array<{
+      date: string
+      score_percent: number
+      quiz_title: string
+      subject_name: string
+    }>
+  }> => {
+    const { data } = await apiClient.get('/history', {
+      params: subjectId ? { subject_id: subjectId } : undefined,
+    })
+    return data
+  },
+
+  // Settings
+  getSettings: async (): Promise<SettingsData> => {
+    const { data } = await apiClient.get('/settings')
+    return data
+  },
+  updateSettings: async (payload: {
+    name?: string
+    email?: string | null
+    study_goal?: string
+    preferred_difficulty?: 'easy' | 'medium' | 'hard'
+    daily_target_minutes?: number
+  }): Promise<SettingsData> => {
+    const { data } = await apiClient.put('/settings', payload)
+    return data
+  },
+}

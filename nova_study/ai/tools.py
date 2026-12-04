@@ -1,0 +1,357 @@
+"""Controlled tool registry for the Central Nova Study AI Agent Orchestrator."""
+
+from typing import Any, Awaitable, Callable, Dict, Optional
+
+from nova_study.ai.gemini_client import gemini_client
+from nova_study.config import DEFAULT_USER_ID
+from nova_study.database.connection import db_execute, db_fetch_all, db_fetch_one, new_id, now_iso
+from nova_study.exceptions import InvalidInputError, NotFoundError
+from nova_study.ingestion.retriever import retrieve_relevant_chunks
+from nova_study.learning.gap_detector import analyze_mistakes_with_gemini, detect_knowledge_gaps
+from nova_study.learning.mastery import record_concept_attempt
+from nova_study.learning.quiz_engine import generate_adaptive_quiz, submit_quiz_attempt
+from nova_study.learning.recommender import generate_learning_recommendations
+
+
+async def tool_retrieve_study_material(
+    *,
+    query: str,
+    subject_id: Optional[str] = None,
+    material_id: Optional[str] = None,
+    limit: int = 5,
+) -> dict[str, Any]:
+    """Retrieve grounded chunks with page/slide citations from uploaded materials."""
+    chunks = await retrieve_relevant_chunks(
+        query,
+        subject_id=subject_id,
+        material_id=material_id,
+        limit=min(5, max(1, int(limit))),
+    )
+    return {
+        "count": len(chunks),
+        "chunks": [
+            {
+                "chunk_id": c.chunk_id,
+                "material_id": c.material_id,
+                "material_title": c.material_title,
+                "page_number": c.page_number,
+                "slide_number": c.slide_number,
+                "section_title": c.section_title,
+                "citation": c.citation_label,
+                "score": c.score,
+                "content": c.content[:1200],
+            }
+            for c in chunks
+        ],
+    }
+
+
+async def tool_explain_concept(
+    *,
+    concept_name: str,
+    subject_id: Optional[str] = None,
+    material_id: Optional[str] = None,
+    depth: str = "standard",
+    context_text: Optional[str] = None,
+) -> dict[str, Any]:
+    """Explain a concept grounded in retrieved material using simple/standard/detailed depth."""
+    depth = depth if depth in ("simple", "standard", "detailed") else "standard"
+    chunks = await retrieve_relevant_chunks(
+        concept_name, subject_id=subject_id, material_id=material_id, limit=4
+    )
+    citations = [
+        {
+            "material_id": c.material_id,
+            "material_title": c.material_title,
+            "page_number": c.page_number,
+            "slide_number": c.slide_number,
+            "citation": c.citation_label,
+            "excerpt": c.content[:260],
+        }
+        for c in chunks
+    ]
+    ctx = context_text or "\n\n".join(
+        f"[{c.citation_label}]\n{c.content[:1000]}" for c in chunks
+    )
+    if not ctx.strip():
+        return {
+            "concept_name": concept_name,
+            "depth": depth,
+            "grounded": False,
+            "explanation": (
+                f"I could not find uploaded study material covering '{concept_name}'. "
+                "Upload relevant notes or slides for this subject so I can give you a grounded explanation with citations."
+            ),
+            "citations": [],
+        }
+
+    depth_guidance = {
+        "simple": "Explain in plain everyday language with an intuitive analogy and 1 concrete example. Keep it brief.",
+        "standard": "Give a clear explanation with key definitions, 1 practical example, and inline citations like [Source (p. X)].",
+        "detailed": "Provide a thorough step-by-step explanation, intuition + analogy, worked example, common pitfalls, and inline citations.",
+    }[depth]
+
+    prompt = f"""Explain the concept '{concept_name}' using ONLY the study material excerpts below.
+Depth instruction: {depth_guidance}
+If the excerpts do not cover part of the question, state clearly what is not present in the uploaded material. Never invent citations.
+
+Study Material Excerpts:
+{ctx}"""
+
+    explanation = await gemini_client.generate_text(
+        prompt,
+        system_instruction="You are Nova Study AI Tutor. Be accurate, clear, encouraging, and strictly grounded in the cited excerpts.",
+        temperature=0.25,
+        max_output_tokens=1400,
+        cache_kind=f"explain_{depth}",
+        cache_ttl_hours=12,
+    )
+    return {
+        "concept_name": concept_name,
+        "depth": depth,
+        "grounded": True,
+        "explanation": explanation,
+        "citations": citations,
+    }
+
+
+async def tool_generate_quiz(
+    *,
+    subject_id: str,
+    material_id: Optional[str] = None,
+    concept_id: Optional[str] = None,
+    topic: Optional[str] = None,
+    difficulty: str = "medium",
+    num_questions: int = 5,
+    question_types: Optional[list[str]] = None,
+) -> dict[str, Any]:
+    """Generate a material- or topic-based quiz."""
+    if not subject_id:
+        raise InvalidInputError("subject_id is required to generate a quiz")
+    return await generate_adaptive_quiz(
+        subject_id=subject_id,
+        material_id=material_id,
+        concept_id=concept_id,
+        topic=topic,
+        difficulty=difficulty,
+        num_questions=num_questions,
+        question_types=question_types,
+    )
+
+
+async def tool_evaluate_answer(
+    *,
+    quiz_id: str,
+    answers: list[dict[str, str]],
+    time_taken_seconds: int = 0,
+) -> dict[str, Any]:
+    """Evaluate a submitted quiz attempt and update mastery."""
+    return await submit_quiz_attempt(
+        quiz_id=quiz_id,
+        answers=answers,
+        time_taken_seconds=time_taken_seconds,
+    )
+
+
+async def tool_analyse_mistakes(
+    *,
+    subject_id: str,
+    concept_id: Optional[str] = None,
+    use_semantic: bool = False,
+) -> dict[str, Any]:
+    """Analyze recorded mistakes for a subject or concept."""
+    if use_semantic:
+        return await analyze_mistakes_with_gemini(subject_id=subject_id, concept_id=concept_id)
+    rows = await db_fetch_all(
+        """
+        SELECT m.concept_id, c.name AS concept_name, m.mistake_category,
+               m.misconception_summary, m.occurrence_count, m.last_seen_at
+        FROM mistake_records m
+        JOIN concepts c ON c.id = m.concept_id
+        WHERE m.user_id = ? AND m.subject_id = ? AND m.resolved = 0
+        ORDER BY m.occurrence_count DESC, m.last_seen_at DESC
+        LIMIT 10
+        """,
+        (DEFAULT_USER_ID, subject_id),
+    )
+    if concept_id:
+        rows = [r for r in rows if r["concept_id"] == concept_id]
+    return {
+        "total_records": len(rows),
+        "patterns": rows,
+    }
+
+
+async def tool_get_student_mastery(
+    *,
+    subject_id: Optional[str] = None,
+    concept_id: Optional[str] = None,
+) -> dict[str, Any]:
+    """Retrieve persistent mastery estimates across concepts."""
+    where = ["m.user_id = ?"]
+    params: list[Any] = [DEFAULT_USER_ID]
+    if subject_id:
+        where.append("c.subject_id = ?")
+        params.append(subject_id)
+    if concept_id:
+        where.append("c.id = ?")
+        params.append(concept_id)
+
+    rows = await db_fetch_all(
+        f"""
+        SELECT
+            c.id AS concept_id,
+            c.name AS concept_name,
+            c.subject_id,
+            s.name AS subject_name,
+            COALESCE(m.attempts_count, 0) AS attempts_count,
+            COALESCE(m.correct_count, 0) AS correct_count,
+            COALESCE(m.accuracy, 0.0) AS accuracy,
+            COALESCE(m.mastery_score, 0.0) AS mastery_score,
+            COALESCE(m.mastery_level, 'not_started') AS mastery_level,
+            COALESCE(m.current_difficulty, 'easy') AS current_difficulty,
+            m.last_studied_at
+        FROM concepts c
+        JOIN subjects s ON s.id = c.subject_id
+        LEFT JOIN student_mastery m ON m.concept_id = c.id AND m.user_id = ?
+        WHERE {' AND '.join(where[1:]) if len(where) > 1 else '1=1'}
+        ORDER BY mastery_score ASC, c.name ASC
+        """,
+        tuple([DEFAULT_USER_ID] + params[1:]),
+    )
+    return {"concepts": rows, "count": len(rows)}
+
+
+async def tool_identify_knowledge_gaps(
+    *,
+    subject_id: Optional[str] = None,
+) -> dict[str, Any]:
+    """Identify weak concepts, weak prerequisites, and under-assessed topics."""
+    gaps = await detect_knowledge_gaps(subject_id=subject_id)
+    return {"gaps": gaps, "count": len(gaps)}
+
+
+async def tool_get_prerequisites(
+    *,
+    concept_id: Optional[str] = None,
+    subject_id: Optional[str] = None,
+) -> dict[str, Any]:
+    """Inspect prerequisite relationships for a concept or subject."""
+    if concept_id:
+        concept = await db_fetch_one("SELECT id, name, subject_id FROM concepts WHERE id = ?", (concept_id,))
+        if not concept:
+            raise NotFoundError(f"Concept '{concept_id}' not found")
+        prereqs = await db_fetch_all(
+            """
+            SELECT pc.id AS prerequisite_concept_id, pc.name AS prerequisite_name,
+                   cp.strength,
+                   COALESCE(m.mastery_score, 0.0) AS mastery_score,
+                   COALESCE(m.mastery_level, 'not_started') AS mastery_level
+            FROM concept_prerequisites cp
+            JOIN concepts pc ON pc.id = cp.prerequisite_concept_id
+            LEFT JOIN student_mastery m ON m.concept_id = pc.id AND m.user_id = ?
+            WHERE cp.concept_id = ?
+            """,
+            (DEFAULT_USER_ID, concept_id),
+        )
+        return {"concept": concept, "prerequisites": prereqs}
+
+    where = "WHERE c.subject_id = ?" if subject_id else ""
+    params: tuple[Any, ...] = (subject_id,) if subject_id else ()
+    edges = await db_fetch_all(
+        f"""
+        SELECT cp.id, cp.concept_id, c.name AS concept_name,
+               cp.prerequisite_concept_id, pc.name AS prerequisite_name, cp.strength
+        FROM concept_prerequisites cp
+        JOIN concepts c ON c.id = cp.concept_id
+        JOIN concepts pc ON pc.id = cp.prerequisite_concept_id
+        {where}
+        """,
+        params,
+    )
+    return {"edges": edges, "count": len(edges)}
+
+
+async def tool_recommend_learning_activity(
+    *,
+    subject_id: Optional[str] = None,
+    limit: int = 5,
+) -> dict[str, Any]:
+    """Recommend next adaptive learning activities with explanations."""
+    recs = await generate_learning_recommendations(
+        subject_id=subject_id, limit=min(10, max(1, int(limit))), persist=True
+    )
+    return {"recommendations": recs, "count": len(recs)}
+
+
+async def tool_update_learning_progress(
+    *,
+    concept_id: str,
+    activity_type: str = "study",
+    completed_recommendation_id: Optional[str] = None,
+    practice_correct: Optional[bool] = None,
+) -> dict[str, Any]:
+    """Record completed study progress or mark a recommendation done."""
+    concept = await db_fetch_one("SELECT id, subject_id, name FROM concepts WHERE id = ?", (concept_id,))
+    if not concept:
+        raise NotFoundError(f"Concept '{concept_id}' not found")
+
+    now = now_iso()
+    updated_mastery = None
+    if practice_correct is not None:
+        updated_mastery = await record_concept_attempt(
+            concept_id=concept_id,
+            subject_id=concept["subject_id"],
+            is_correct=bool(practice_correct),
+        )
+    else:
+        existing = await db_fetch_one(
+            "SELECT id FROM student_mastery WHERE user_id = ? AND concept_id = ?",
+            (DEFAULT_USER_ID, concept_id),
+        )
+        if existing:
+            await db_execute(
+                "UPDATE student_mastery SET last_studied_at = ?, updated_at = ? WHERE id = ?",
+                (now, now, existing["id"]),
+            )
+        else:
+            await db_execute(
+                """
+                INSERT INTO student_mastery (
+                    id, user_id, concept_id, subject_id, attempts_count, correct_count,
+                    incorrect_count, accuracy, mastery_score, mastery_level,
+                    current_difficulty, repeated_mistakes_count, last_studied_at, updated_at
+                ) VALUES (?, ?, ?, ?, 0, 0, 0, 0.0, 0.0, 'not_started', 'easy', 0, ?, ?)
+                """,
+                (new_id("mst"), DEFAULT_USER_ID, concept_id, concept["subject_id"], now, now),
+            )
+
+    if completed_recommendation_id:
+        await db_execute(
+            "UPDATE learning_recommendations SET status = 'completed', completed_at = ? WHERE id = ?",
+            (now, completed_recommendation_id),
+        )
+
+    return {
+        "concept_id": concept_id,
+        "concept_name": concept["name"],
+        "activity_type": activity_type,
+        "recorded_at": now,
+        "mastery": updated_mastery,
+    }
+
+
+ToolFn = Callable[..., Awaitable[dict[str, Any]]]
+
+ORCHESTRATOR_TOOLS: Dict[str, ToolFn] = {
+    "retrieve_study_material": tool_retrieve_study_material,
+    "explain_concept": tool_explain_concept,
+    "generate_quiz": tool_generate_quiz,
+    "evaluate_answer": tool_evaluate_answer,
+    "analyse_mistakes": tool_analyse_mistakes,
+    "get_student_mastery": tool_get_student_mastery,
+    "identify_knowledge_gaps": tool_identify_knowledge_gaps,
+    "get_prerequisites": tool_get_prerequisites,
+    "recommend_learning_activity": tool_recommend_learning_activity,
+    "update_learning_progress": tool_update_learning_progress,
+}

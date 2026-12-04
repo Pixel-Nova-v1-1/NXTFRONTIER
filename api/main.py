@@ -1,0 +1,232 @@
+"""Nova Study FastAPI application entrypoint."""
+
+import os
+from contextlib import asynccontextmanager
+
+from dotenv import load_dotenv
+from fastapi import FastAPI, Request
+from fastapi.responses import JSONResponse
+from loguru import logger
+from starlette.exceptions import HTTPException as StarletteHTTPException
+
+from api.auth import PasswordAuthMiddleware
+from api.cors import (
+    LOCALHOST_ORIGIN_REGEX,
+    SameHostCORSMiddleware,
+    is_allowed_by_default_policy,
+)
+from api.middleware import MaxBodySizeMiddleware, get_max_upload_size_bytes
+from api.routers import (
+    assessments,
+    auth,
+    config,
+    dashboard,
+    history,
+    knowledge,
+    learning_path,
+    materials,
+    settings,
+    subjects,
+    tutor,
+)
+from nova_study.ai.gemini_client import get_gemini_model, is_gemini_configured
+from nova_study.database.migrations import run_migrations
+from nova_study.exceptions import (
+    AuthenticationError,
+    ConfigurationError,
+    ConflictError,
+    ExternalServiceError,
+    FileOperationError,
+    InvalidInputError,
+    NetworkError,
+    NotFoundError,
+    NovaStudyError,
+    QuotaExhaustedError,
+    RateLimitError,
+    UnsupportedTypeException,
+)
+from nova_study.utils.encryption import get_secret_from_env
+
+load_dotenv()
+
+
+def _parse_cors_origins(raw: str) -> list[str]:
+    value = raw.strip()
+    if value == "*":
+        return ["*"]
+    return [origin.strip() for origin in value.split(",") if origin.strip()]
+
+
+def _uses_same_host_cors(cors_origins_raw: str | None, password_set: bool) -> bool:
+    return not (cors_origins_raw or "").strip() and not password_set
+
+
+_cors_origins_raw = (os.getenv("CORS_ORIGINS") or "").strip() or None
+_password_configured = bool(get_secret_from_env("NOVA_STUDY_PASSWORD"))
+CORS_SAME_HOST_ONLY = _uses_same_host_cors(_cors_origins_raw, _password_configured)
+CORS_ALLOWED_ORIGINS = (
+    [] if CORS_SAME_HOST_ONLY else _parse_cors_origins(_cors_origins_raw or "*")
+)
+CORS_ALLOWED_ORIGIN_REGEX = LOCALHOST_ORIGIN_REGEX if CORS_SAME_HOST_ONLY else None
+CORS_ALLOW_CREDENTIALS = "*" not in CORS_ALLOWED_ORIGINS and not CORS_SAME_HOST_ONLY
+MAX_UPLOAD_SIZE_BYTES = get_max_upload_size_bytes()
+
+
+def _cors_headers(request: Request) -> dict[str, str]:
+    origin = request.headers.get("origin")
+    headers: dict[str, str] = {
+        "Access-Control-Allow-Methods": "*",
+        "Access-Control-Allow-Headers": "*",
+    }
+    if CORS_ALLOW_CREDENTIALS:
+        headers["Access-Control-Allow-Credentials"] = "true"
+
+    if origin and (
+        "*" in CORS_ALLOWED_ORIGINS
+        or origin in CORS_ALLOWED_ORIGINS
+        or (
+            CORS_SAME_HOST_ONLY
+            and is_allowed_by_default_policy(origin, request.headers.get("host"))
+        )
+    ):
+        headers["Access-Control-Allow-Origin"] = origin
+        headers["Vary"] = "Origin"
+    return headers
+
+
+@asynccontextmanager
+async def lifespan(app: FastAPI):
+    logger.info("Starting Nova Study API...")
+    version = await run_migrations()
+    logger.info(f"SQLite schema ready at version {version}")
+    if is_gemini_configured():
+        logger.info(f"Gemini configured (model={get_gemini_model()})")
+    else:
+        logger.warning(
+            "GEMINI_API_KEY is not set. Non-AI study features work normally; AI Tutor and quiz generation require GEMINI_API_KEY."
+        )
+    yield
+    logger.info("Nova Study API shutdown complete")
+
+
+app = FastAPI(
+    title="Nova Study API",
+    description="Adaptive AI Learning Assistant API",
+    version="1.0.0",
+    lifespan=lifespan,
+)
+
+app.add_middleware(
+    PasswordAuthMiddleware,
+    excluded_paths=[
+        "/",
+        "/health",
+        "/docs",
+        "/openapi.json",
+        "/redoc",
+        "/api/auth/status",
+        "/api/config",
+    ],
+)
+app.add_middleware(MaxBodySizeMiddleware, max_body_size=MAX_UPLOAD_SIZE_BYTES)
+app.add_middleware(
+    SameHostCORSMiddleware,
+    allow_same_host=CORS_SAME_HOST_ONLY,
+    allow_origins=CORS_ALLOWED_ORIGINS,
+    allow_origin_regex=CORS_ALLOWED_ORIGIN_REGEX,
+    allow_credentials=CORS_ALLOW_CREDENTIALS,
+    allow_methods=["*"],
+    allow_headers=["*"],
+)
+
+
+@app.exception_handler(StarletteHTTPException)
+async def custom_http_exception_handler(request: Request, exc: StarletteHTTPException):
+    return JSONResponse(
+        status_code=exc.status_code,
+        content={"detail": exc.detail},
+        headers={**(exc.headers or {}), **_cors_headers(request)},
+    )
+
+
+@app.exception_handler(NotFoundError)
+async def not_found_handler(request: Request, exc: NotFoundError):
+    return JSONResponse(status_code=404, content={"detail": str(exc)}, headers=_cors_headers(request))
+
+
+@app.exception_handler(InvalidInputError)
+async def invalid_input_handler(request: Request, exc: InvalidInputError):
+    return JSONResponse(status_code=400, content={"detail": str(exc)}, headers=_cors_headers(request))
+
+
+@app.exception_handler(ConflictError)
+async def conflict_handler(request: Request, exc: ConflictError):
+    return JSONResponse(status_code=409, content={"detail": str(exc)}, headers=_cors_headers(request))
+
+
+@app.exception_handler(AuthenticationError)
+async def auth_error_handler(request: Request, exc: AuthenticationError):
+    return JSONResponse(status_code=401, content={"detail": str(exc)}, headers=_cors_headers(request))
+
+
+@app.exception_handler(QuotaExhaustedError)
+async def quota_handler(request: Request, exc: QuotaExhaustedError):
+    return JSONResponse(status_code=429, content={"detail": str(exc)}, headers=_cors_headers(request))
+
+
+@app.exception_handler(RateLimitError)
+async def rate_limit_handler(request: Request, exc: RateLimitError):
+    return JSONResponse(status_code=429, content={"detail": str(exc)}, headers=_cors_headers(request))
+
+
+@app.exception_handler(ConfigurationError)
+async def config_error_handler(request: Request, exc: ConfigurationError):
+    return JSONResponse(status_code=422, content={"detail": str(exc)}, headers=_cors_headers(request))
+
+
+@app.exception_handler(UnsupportedTypeException)
+async def unsupported_type_handler(request: Request, exc: UnsupportedTypeException):
+    return JSONResponse(status_code=415, content={"detail": str(exc)}, headers=_cors_headers(request))
+
+
+@app.exception_handler(FileOperationError)
+async def file_op_handler(request: Request, exc: FileOperationError):
+    return JSONResponse(status_code=400, content={"detail": str(exc)}, headers=_cors_headers(request))
+
+
+@app.exception_handler(NetworkError)
+async def network_error_handler(request: Request, exc: NetworkError):
+    return JSONResponse(status_code=502, content={"detail": str(exc)}, headers=_cors_headers(request))
+
+
+@app.exception_handler(ExternalServiceError)
+async def external_error_handler(request: Request, exc: ExternalServiceError):
+    return JSONResponse(status_code=502, content={"detail": str(exc)}, headers=_cors_headers(request))
+
+
+@app.exception_handler(NovaStudyError)
+async def nova_study_error_handler(request: Request, exc: NovaStudyError):
+    return JSONResponse(status_code=500, content={"detail": str(exc)}, headers=_cors_headers(request))
+
+
+app.include_router(auth.router, prefix="/api")
+app.include_router(config.router, prefix="/api")
+app.include_router(dashboard.router, prefix="/api")
+app.include_router(subjects.router, prefix="/api")
+app.include_router(materials.router, prefix="/api")
+app.include_router(tutor.router, prefix="/api")
+app.include_router(assessments.router, prefix="/api")
+app.include_router(knowledge.router, prefix="/api")
+app.include_router(learning_path.router, prefix="/api")
+app.include_router(history.router, prefix="/api")
+app.include_router(settings.router, prefix="/api")
+
+
+@app.get("/")
+async def root():
+    return {"message": "Nova Study API is running", "tagline": "Learn Smarter. Adapt Faster."}
+
+
+@app.get("/health")
+async def health():
+    return {"status": "healthy"}

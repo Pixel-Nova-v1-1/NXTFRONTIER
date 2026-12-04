@@ -1,0 +1,209 @@
+@import "tailwindcss";
+@import "tw-animate-css";
+@plugin "@tailwindcss/typography";
+
+@variant dark (&:where(.dark, .dark *));
+
+/* ============================================================================
+   NOVA STUDY — ADAPTIVE EDTECH DESIGN SYSTEM ("Scholar Slate")
+   Restrained, high-clarity academic palette:
+     - Indigo Slate (#2B4C7E) for primary student actions & navigation focus
+     - Deep Teal (#0F766E) for AI Tutor voice & grounded citations
+     - Emerald (#15803D) for Mastery · Amber (#B45309) for Developing · Crimson (#B91C1C) for Gaps/Destructive
+   ========================================================================== */
+
+@theme inline {
+  --color-background: var(--background);
+  --color-foreground: var(--foreground);
+  --font-sans: var(--font-inter), system-ui, -apple-system, sans-serif;
+  --font-mono: var(--font-jetbrains-mono), ui-monospace, monospace;
+  --font-display: var(--font-jakarta), system-ui, -apple-system, sans-serif;
+  --color-sidebar-ring: var(--sidebar-ring);
+  --color-sidebar-border: var(--sidebar-border);
+  --color-sidebar-accent-foreground: var(--sidebar-accent-foreground);
+  --color-sidebar-accent: var(--sidebar-accent);
+  --color-sidebar-primary-foreground: var(--sidebar-primary-foreground);
+  --color-sidebar-primary: var(--sidebar-primary);
+  --color-sidebar-foreground: var(--sidebar-foreground);
+  --color-sidebar: var(--sidebar);
+  --color-ring: var(--ring);
+  --color-input: var(--input);
+  --color-border: var(--border);
+  --color-destructive: var(--destructive);
+  --color-destructive-tint: var(--danger-tint);
+  --color-accent-foreground: var(--accent-foreground);
+  --color-accent: var(--accent);
+  --color-muted-foreground: var(--muted-foreground);
+  --color-muted: var(--muted);
+  --color-secondary-foreground: var(--secondary-foreground);
+  --color-secondary: var(--secondary);
+  --color-primary-foreground: var(--primary-foreground);
+  --color-primary-hover: var(--primary-hover);
+  --color-primary: var(--primary);
+  --color-popover-foreground: var(--popover-foreground);
+  --color-popover: var(--popover);
+  --color-card-foreground: var(--card-foreground);
+  --color-card: var(--card);
+
+  /* Nova Study semantic learning hues */
+  --color-teal: var(--teal);
+  --color-teal-tint: var(--teal-tint);
+  --color-emerald: var(--emerald);
+  --color-emerald-tint: var(--emerald-tint);
+  --color-amber: var(--amber);
+  --color-amber-tint: var(--amber-tint);
+  --color-indigo: var(--indigo);
+  --color-indigo-tint: var(--indigo-tint);
+
+  --radius-sm: 4px;
+  --radius-md: 6px;
+  --radius-lg: 8px;
+  --radius-xl: 10px;
+}
+
+:root {
+  --bg: #f6f7f9;
+  --bg-deep: #eef0f4;
+  --surface: #ffffff;
+  --surface-raised: #ffffff;
+  --surface-recessed: #f1f3f6;
+  --surface-sunken: #e7ebf0;
+
+  --ink: #171c26;
+  --ink-soft: #4e5968;
+  --ink-faint: #7d8796;
+
+  --line: #dfe4ec;
+  --line-soft: #e9edf3;
+
+  --indigo: #2b4c7e;
+  --indigo-hover: #213c65;
+  --indigo-tint: #e8eef7;
+
+  --teal: #0f766e;
+  --teal-tint: #e3f4f2;
+
+  --emerald: #15803d;
+  --emerald-tint: #e4f4ea;
+
+  --amber: #b45309;
+  --amber-tint: #fef3c7;
+
+  --danger: #b91c1c;
+  --danger-tint: #fde8e8;
+
+  --shadow-soft: 0 1px 2px rgba(17, 24, 39, 0.04);
+  --shadow-lift: 0 2px 6px rgba(17, 24, 39, 0.07);
+  --shadow-pop: 0 4px 18px rgba(17, 24, 39, 0.12);
+  --shadow-overlay: 0 12px 36px rgba(17, 24, 39, 0.16);
+
+  --radius: 8px;
+  --background: var(--bg);
+  --foreground: var(--ink);
+  --card: var(--surface);
+  --card-foreground: var(--ink);
+  --popover: var(--surface-raised);
+  --popover-foreground: var(--ink);
+  --primary: var(--indigo);
+  --primary-hover: var(--indigo-hover);
+  --primary-foreground: #ffffff;
+  --secondary: var(--surface-recessed);
+  --secondary-foreground: var(--ink);
+  --muted: var(--surface-recessed);
+  --muted-foreground: var(--ink-soft);
+  --accent: var(--surface-sunken);
+  --accent-foreground: var(--ink);
+  --destructive: var(--danger);
+  --border: var(--line);
+  --input: var(--line);
+  --ring: var(--indigo);
+
+  --sidebar: #f0f2f6;
+  --sidebar-foreground: var(--ink);
+  --sidebar-primary: var(--primary);
+  --sidebar-primary-foreground: #ffffff;
+  --sidebar-accent: #ffffff;
+  --sidebar-accent-foreground: var(--ink);
+  --sidebar-border: var(--line);
+  --sidebar-ring: var(--indigo);
+}
+
+.dark {
+  --bg: #0f131a;
+  --bg-deep: #0b0e13;
+  --surface: #161b24;
+  --surface-raised: #1c222d;
+  --surface-recessed: #1b212b;
+  --surface-sunken: #232a37;
+
+  --ink: #edf1f7;
+  --ink-soft: #9aa5b5;
+  --ink-faint: #6c7787;
+
+  --line: #272f3d;
+  --line-soft: #1f2632;
+
+  --indigo: #5d87c9;
+  --indigo-hover: #7198d4;
+  --indigo-tint: #1b283d;
+
+  --teal: #2dd4bf;
+  --teal-tint: #122c2a;
+
+  --emerald: #4ade80;
+  --emerald-tint: #142c1d;
+
+  --amber: #f59e0b;
+  --amber-tint: #2e2310;
+
+  --danger: #f87171;
+  --danger-tint: #351b1b;
+
+  --sidebar: #0d1117;
+  --sidebar-accent: #181e28;
+}
+
+@layer base {
+  * {
+    @apply border-border outline-ring/50;
+  }
+
+  html {
+    @apply antialiased;
+  }
+
+  body {
+    @apply bg-background text-foreground transition-colors;
+  }
+
+  .dark {
+    color-scheme: dark;
+  }
+
+  :root {
+    color-scheme: light;
+  }
+
+  [data-radix-popper-content-wrapper] {
+    @apply z-50;
+  }
+
+  .app-sidebar {
+    background-color: var(--sidebar);
+    color: var(--sidebar-foreground);
+    border-color: var(--sidebar-border);
+  }
+
+  .sidebar-menu-item {
+    @apply transition-colors duration-150 ease-out;
+  }
+
+  .sidebar-menu-item:hover {
+    background-color: var(--sidebar-accent) !important;
+  }
+
+  .prose blockquote p::before,
+  .prose blockquote p::after {
+    content: none !important;
+  }
+}

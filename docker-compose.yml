@@ -1,0 +1,16 @@
+services:
+  nova-study:
+    build: .
+    ports:
+      - "8502:8502"
+      - "5055:5055"
+    environment:
+      - GEMINI_API_KEY=${GEMINI_API_KEY}
+      - GEMINI_MODEL=${GEMINI_MODEL:-gemini-2.5-flash}
+      - GEMINI_EMBEDDING_MODEL=${GEMINI_EMBEDDING_MODEL:-gemini-embedding-001}
+      - NOVA_STUDY_PASSWORD=${NOVA_STUDY_PASSWORD:-}
+      - NOVA_STUDY_DATA_DIR=/app/data
+      - DATABASE_PATH=/app/data/nova_study.db
+    volumes:
+      - ./data:/app/data
+    restart: unless-stopped

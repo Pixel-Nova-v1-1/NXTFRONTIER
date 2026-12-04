@@ -1,0 +1,108 @@
+"""Knowledge map, concept mastery, prerequisite graph, and knowledge-gap router."""
+
+from typing import Optional
+
+from fastapi import APIRouter, Query
+
+from nova_study.config import DEFAULT_USER_ID
+from nova_study.database.connection import db_fetch_all
+from nova_study.learning.gap_detector import analyze_mistakes_with_gemini, detect_knowledge_gaps
+
+router = APIRouter(tags=["knowledge"])
+
+
+@router.get("/knowledge-map")
+async def get_knowledge_map(subject_id: Optional[str] = Query(None)):
+    """Return concept-level mastery, prerequisite relationships, and detected knowledge gaps."""
+    where_sub = "WHERE c.subject_id = ?" if subject_id else ""
+    params = (DEFAULT_USER_ID, subject_id) if subject_id else (DEFAULT_USER_ID,)
+
+    concepts = await db_fetch_all(
+        f"""
+        SELECT
+            c.id,
+            c.subject_id,
+            s.name AS subject_name,
+            c.name,
+            c.description,
+            c.difficulty,
+            COALESCE(sm.attempts_count, 0) AS attempts_count,
+            COALESCE(sm.correct_count, 0) AS correct_count,
+            COALESCE(sm.incorrect_count, 0) AS incorrect_count,
+            COALESCE(sm.accuracy, 0.0) AS accuracy,
+            COALESCE(sm.mastery_score, 0.0) AS mastery_score,
+            COALESCE(sm.mastery_level, 'not_started') AS mastery_level,
+            COALESCE(sm.current_difficulty, 'easy') AS current_difficulty,
+            COALESCE(sm.repeated_mistakes_count, 0) AS repeated_mistakes_count,
+            sm.last_studied_at
+        FROM concepts c
+        JOIN subjects s ON s.id = c.subject_id
+        LEFT JOIN student_mastery sm ON sm.concept_id = c.id AND sm.user_id = ?
+        {where_sub}
+        ORDER BY mastery_score ASC, c.name ASC
+        """,
+        params,
+    )
+
+    edge_where = "WHERE c.subject_id = ?" if subject_id else ""
+    edge_params = (subject_id,) if subject_id else ()
+    prerequisites = await db_fetch_all(
+        f"""
+        SELECT cp.id, cp.concept_id, c.name AS concept_name,
+               cp.prerequisite_concept_id, pc.name AS prerequisite_name, cp.strength
+        FROM concept_prerequisites cp
+        JOIN concepts c ON c.id = cp.concept_id
+        JOIN concepts pc ON pc.id = cp.prerequisite_concept_id
+        {edge_where}
+        """,
+        edge_params,
+    )
+
+    gaps = await detect_knowledge_gaps(subject_id=subject_id, user_id=DEFAULT_USER_ID)
+
+    strong = [c for c in concepts if c["mastery_level"] == "mastered"]
+    developing = [c for c in concepts if c["mastery_level"] == "developing"]
+    weak = [c for c in concepts if c["mastery_level"] == "weak"]
+    unstarted = [c for c in concepts if c["mastery_level"] == "not_started"]
+
+    return {
+        "summary": {
+            "total_concepts": len(concepts),
+            "mastered": len(strong),
+            "developing": len(developing),
+            "weak": len(weak),
+            "not_started": len(unstarted),
+        },
+        "concepts": concepts,
+        "prerequisites": prerequisites,
+        "gaps": gaps,
+    }
+
+
+@router.get("/knowledge-map/mistakes")
+async def get_mistake_analysis(
+    subject_id: str = Query(...),
+    concept_id: Optional[str] = Query(None),
+    semantic: bool = Query(False),
+):
+    """Return mistake patterns and optional Gemini semantic misconception summary."""
+    if semantic:
+        return await analyze_mistakes_with_gemini(
+            subject_id=subject_id, concept_id=concept_id, user_id=DEFAULT_USER_ID
+        )
+    where = "WHERE m.user_id = ? AND m.subject_id = ?"
+    params: list[str] = [DEFAULT_USER_ID, subject_id]
+    if concept_id:
+        where += " AND m.concept_id = ?"
+        params.append(concept_id)
+    rows = await db_fetch_all(
+        f"""
+        SELECT m.*, c.name AS concept_name
+        FROM mistake_records m
+        JOIN concepts c ON c.id = m.concept_id
+        {where}
+        ORDER BY m.occurrence_count DESC, m.last_seen_at DESC
+        """,
+        tuple(params),
+    )
+    return {"total_records": len(rows), "patterns": rows}
