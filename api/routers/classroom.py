@@ -48,6 +48,7 @@ GOOGLE_DRIVE_API_URL = "https://www.googleapis.com/drive/v3"
 CLASSROOM_SCOPES = (
     "https://www.googleapis.com/auth/classroom.courses.readonly "
     "https://www.googleapis.com/auth/classroom.coursework.me.readonly "
+    "https://www.googleapis.com/auth/classroom.courseworkmaterials.readonly "
     "https://www.googleapis.com/auth/drive.readonly"
 )
 GOOGLE_DOC_MIME_TYPE = "application/vnd.google-apps.document"
@@ -62,6 +63,7 @@ class ImportCourseworkRequest(BaseModel):
     course_id: str
     coursework_id: str
     subject_id: str
+    item_type: str = "assignment"
     operation_id: str | None = None
 
 
@@ -644,8 +646,20 @@ async def list_courses():
 
 @router.get("/courses/{course_id}/coursework")
 async def list_coursework(course_id: str, subject_id: str | None = None):
-    path = f"courses/{quote(course_id, safe='')}/courseWork"
-    coursework = await _list_pages(path, "courseWork")
+    encoded_course = quote(course_id, safe="")
+    coursework = await _list_pages(f"courses/{encoded_course}/courseWork", "courseWork")
+    try:
+        materials = await _list_pages(
+            f"courses/{encoded_course}/courseWorkMaterials", "courseWorkMaterial"
+        )
+    except ExternalServiceError as exc:
+        if "(403)" in str(exc):
+            raise ExternalServiceError(
+                "Missing permission to read class notes/materials. Click Disconnect and Connect Google Classroom again, and check all permission boxes."
+            ) from exc
+        logger.warning("Could not fetch courseWorkMaterials: {}", exc)
+        materials = []
+
     imported_ids: set[str] = set()
     if subject_id:
         rows = await db_fetch_all(
@@ -656,11 +670,19 @@ async def list_coursework(course_id: str, subject_id: str | None = None):
             (course_id, subject_id),
         )
         imported_ids = {row["coursework_id"] for row in rows}
+
+    combined = [
+        ("assignment", item) for item in coursework if item.get("id")
+    ] + [
+        ("material", item) for item in materials if item.get("id")
+    ]
+
     return [
         {
             "id": item.get("id"),
             "course_id": course_id,
-            "title": item.get("title", "Untitled coursework"),
+            "item_type": item_type,
+            "title": item.get("title", "Untitled coursework" if item_type == "assignment" else "Untitled material"),
             "description": item.get("description"),
             "state": item.get("state"),
             "due_date": item.get("dueDate"),
@@ -670,8 +692,7 @@ async def list_coursework(course_id: str, subject_id: str | None = None):
             "alternate_link": item.get("alternateLink"),
             "already_imported": item.get("id") in imported_ids,
         }
-        for item in coursework
-        if item.get("id")
+        for item_type, item in combined
     ]
 
 
@@ -781,7 +802,8 @@ async def import_coursework(
     course_id = quote(payload.course_id, safe="")
     coursework_id = quote(payload.coursework_id, safe="")
     course = await _classroom_get(f"courses/{course_id}")
-    coursework = await _classroom_get(f"courses/{course_id}/courseWork/{coursework_id}")
+    endpoint = "courseWorkMaterials" if payload.item_type == "material" else "courseWork"
+    coursework = await _classroom_get(f"courses/{course_id}/{endpoint}/{coursework_id}")
     content = _format_coursework_material(course, coursework)
 
     uploads_root = Path(UPLOADS_FOLDER).resolve()

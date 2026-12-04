@@ -367,6 +367,7 @@ export interface ClassroomCourse {
 export interface ClassroomCoursework {
   id: string
   course_id: string
+  item_type?: 'assignment' | 'material'
   title: string
   description?: string | null
   state?: string | null

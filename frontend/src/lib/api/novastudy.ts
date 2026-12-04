@@ -386,6 +386,7 @@ export const novaApi = {
       course_id: string
       coursework_id: string
       subject_id: string
+      item_type?: 'assignment' | 'material'
       operation_id?: string
     },
     options?: { signal?: AbortSignal },
