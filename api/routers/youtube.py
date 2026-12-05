@@ -8,6 +8,7 @@ from fastapi import APIRouter
 from loguru import logger
 from pydantic import BaseModel, Field
 
+from nova_study.database.connection import get_active_user_id
 from nova_study.exceptions import ConfigurationError, ExternalServiceError, InvalidInputError
 from nova_study.utils.encryption import get_secret_from_env
 
@@ -96,6 +97,7 @@ async def _search_videos(
 
 @router.post("/youtube/search")
 async def search_youtube_videos(payload: YouTubeSearchRequest) -> dict[str, list[dict[str, Any]]]:
+    get_active_user_id()
     api_key = get_secret_from_env("YOUTUBE_API_KEY")
     if not api_key:
         raise ConfigurationError(
