@@ -3,7 +3,8 @@
 import { useState } from 'react'
 import Link from 'next/link'
 import { useRouter } from 'next/navigation'
-import { ArrowUpRight, Play } from 'lucide-react'
+import { useQuery } from '@tanstack/react-query'
+import { Play } from 'lucide-react'
 import { useDashboard, useMaterials } from '@/lib/hooks/use-novastudy'
 import { useAuth } from '@/lib/hooks/use-auth'
 import { MasteryBadge } from '@/components/common/PageHeader'
@@ -12,6 +13,8 @@ import { Progress } from '@/components/ui/progress'
 import { LoadingState } from '@/components/common/LoadingState'
 import { buildYoutubeRecommendations } from '@/lib/utils/youtube-recommendations'
 import { DashboardTour } from '@/components/onboarding/DashboardTour'
+import { novaApi } from '@/lib/api/novastudy'
+import { formatApiError } from '@/lib/utils/error-handler'
 
 const STUDIO_TOOLS = [
   {
@@ -188,6 +191,20 @@ export default function DashboardPage() {
 
   const { data, isLoading, error } = useDashboard()
   const { data: materials = [], isLoading: materialsLoading } = useMaterials(selectedSubjectId)
+  const videoRecommendations = data
+    ? buildYoutubeRecommendations(data.weak_concepts, data.subjects)
+    : []
+  const youtubeQueries = videoRecommendations.map((recommendation) => recommendation.query)
+  const {
+    data: youtubeResults,
+    isLoading: youtubeLoading,
+    error: youtubeError,
+  } = useQuery({
+    queryKey: ['youtube', 'recommendations', youtubeQueries],
+    queryFn: () => novaApi.searchYoutubeVideos(youtubeQueries),
+    enabled: Boolean(data && youtubeQueries.length),
+    staleTime: 30 * 60 * 1000,
+  })
 
   if (isLoading) {
     return (
@@ -212,7 +229,6 @@ export default function DashboardPage() {
 
   const { student, overview, subjects, weak_concepts, recommended_activities, recent_assessments } =
     data
-  const videoRecommendations = buildYoutubeRecommendations(weak_concepts, subjects)
 
   const handleAskTutor = (text?: string) => {
     const query = (text ?? promptInput).trim()
@@ -555,7 +571,7 @@ export default function DashboardPage() {
           <div>
             <h2 className="text-sm font-semibold text-foreground">YouTube recommendations</h2>
             <p className="mt-0.5 text-xs text-muted-foreground">
-              Video searches picked from your focus areas and subjects.
+              Study videos picked from your focus areas and subjects.
             </p>
           </div>
         </div>
@@ -573,34 +589,60 @@ export default function DashboardPage() {
             </Link>
           </div>
         ) : (
-          <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
-            {videoRecommendations.map((recommendation) => (
-              <a
-                key={recommendation.id}
-                href={recommendation.searchUrl}
-                target="_blank"
-                rel="noopener noreferrer"
-                aria-label={`Search YouTube for ${recommendation.topic} in ${recommendation.subjectName}`}
-                className="group flex min-h-36 flex-col justify-between rounded-xl border border-border bg-muted/20 p-3.5 transition-colors hover:border-red-500/40 hover:bg-muted/50"
-              >
-                <div>
-                  <p className="text-[11px] font-medium uppercase tracking-wide text-muted-foreground">
-                    {recommendation.subjectName}
-                  </p>
-                  <h3 className="mt-1 text-sm font-semibold text-foreground">
-                    {recommendation.topic}
-                  </h3>
-                  <p className="mt-1.5 line-clamp-2 text-xs text-muted-foreground">
-                    {recommendation.reason}
-                  </p>
-                </div>
-                <span className="mt-3 inline-flex items-center gap-1 text-xs font-medium text-red-500">
-                  Find a video
-                  <ArrowUpRight className="h-3.5 w-3.5 transition-transform group-hover:-translate-y-0.5 group-hover:translate-x-0.5" />
-                </span>
-              </a>
-            ))}
-          </div>
+          youtubeLoading ? (
+            <p className="rounded-xl border border-border bg-muted/20 px-4 py-6 text-center text-xs text-muted-foreground">
+              Finding study videos...
+            </p>
+          ) : youtubeError ? (
+            <p role="alert" className="rounded-xl border border-destructive/30 bg-destructive/5 px-4 py-3 text-xs text-destructive">
+              {formatApiError(youtubeError)}
+            </p>
+          ) : (
+            <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
+              {videoRecommendations.map((recommendation) => {
+                const video = youtubeResults
+                  ?.find((result) => result.query === recommendation.query)
+                  ?.videos[0]
+                return (
+                  <article
+                    key={recommendation.id}
+                    className="overflow-hidden rounded-xl border border-border bg-muted/20"
+                  >
+                    <div className="relative aspect-video bg-black">
+                      {video ? (
+                        <iframe
+                          src={`https://www.youtube-nocookie.com/embed/${encodeURIComponent(video.video_id)}`}
+                          title={video.title}
+                          allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share"
+                          referrerPolicy="strict-origin-when-cross-origin"
+                          allowFullScreen
+                          loading="lazy"
+                          className="absolute inset-0 h-full w-full"
+                        />
+                      ) : (
+                        <div className="flex h-full items-center justify-center px-4 text-center text-xs text-muted-foreground">
+                          No matching video found for {recommendation.topic}.
+                        </div>
+                      )}
+                    </div>
+                    <div className="p-3">
+                      <p className="text-[11px] font-medium uppercase tracking-wide text-muted-foreground">
+                        {recommendation.subjectName}
+                      </p>
+                      <h3 className="mt-1 line-clamp-2 text-sm font-semibold text-foreground">
+                        {video?.title || recommendation.topic}
+                      </h3>
+                      {video?.channel_title && (
+                        <p className="mt-1 truncate text-xs text-muted-foreground">
+                          {video.channel_title}
+                        </p>
+                      )}
+                    </div>
+                  </article>
+                )
+              })}
+            </div>
+          )
         )}
       </section>
     </div>

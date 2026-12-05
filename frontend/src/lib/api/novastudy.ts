@@ -23,6 +23,7 @@ import type {
   TutorSessionDetail,
   TutorSessionSummary,
   TutorTurnResponse,
+  YoutubeVideoSearchResult,
 } from '@/lib/types/novastudy'
 
 export const novaApi = {
@@ -352,6 +353,12 @@ export const novaApi = {
   deleteMindMap: async (id: string) => {
     const { data } = await apiClient.delete(`/mind-maps/${id}`)
     return data
+  },
+
+  // YouTube
+  searchYoutubeVideos: async (queries: string[]): Promise<YoutubeVideoSearchResult[]> => {
+    const { data } = await apiClient.post('/youtube/search', { queries })
+    return data.results
   },
 
   // Google Classroom

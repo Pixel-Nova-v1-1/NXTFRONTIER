@@ -17,14 +17,12 @@ const gaps = [
 ]
 
 describe('buildYoutubeRecommendations', () => {
-  it('prioritizes weak concepts and creates a YouTube search URL', () => {
+  it('prioritizes weak concepts and builds a YouTube API query', () => {
     const [recommendation] = buildYoutubeRecommendations(gaps, subjects)
 
     expect(recommendation.topic).toBe('Limits & Continuity')
     expect(recommendation.subjectName).toBe('Mathematics')
-    expect(new URL(recommendation.searchUrl).searchParams.get('search_query')).toBe(
-      'Limits & Continuity Mathematics tutorial explained'
-    )
+    expect(recommendation.query).toBe('Limits & Continuity Mathematics tutorial explained')
   })
 
   it('falls back to the student’s subjects when there are no weak concepts', () => {

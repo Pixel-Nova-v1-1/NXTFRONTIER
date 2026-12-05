@@ -356,6 +356,20 @@ export interface ClassroomStatus {
   connected_at?: string | null
 }
 
+export interface YoutubeVideo {
+  video_id: string
+  title: string
+  description: string
+  thumbnail_url: string
+  channel_title: string
+  published_at: string
+}
+
+export interface YoutubeVideoSearchResult {
+  query: string
+  videos: YoutubeVideo[]
+}
+
 export interface ClassroomCourse {
   id: string
   name: string

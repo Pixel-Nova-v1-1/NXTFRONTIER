@@ -88,6 +88,7 @@ Configure the key settings in `.env`:
 | `NOVA_STUDY_MAX_UPLOAD_SIZE_MB` | Maximum upload body size in MB | `50` |
 | `API_HOST` / `API_PORT` | FastAPI bind host and port | `127.0.0.1` / `5055` |
 | `INTERNAL_API_URL` | Upstream FastAPI URL for Next.js `/api/*` proxy | `http://127.0.0.1:5055` |
+| `YOUTUBE_API_KEY` | Backend-only Google API key with YouTube Data API v3 enabled; used for dashboard video recommendations | *(required for dashboard videos)* |
 | `GOOGLE_CLASSROOM_CLIENT_ID` / `GOOGLE_CLASSROOM_CLIENT_SECRET` | Google OAuth web application credentials (backend only) | *(unset = Classroom disabled)* |
 | `GOOGLE_CLASSROOM_REDIRECT_URI` | OAuth callback URL registered with Google; defaults to Render's `RENDER_EXTERNAL_URL` when available | `http://localhost:5055/api/classroom/oauth/callback` locally |
 | `GOOGLE_CLASSROOM_FRONTEND_URL` | Frontend origin used after Google authorization | `http://localhost:3000` |
@@ -105,6 +106,10 @@ Configure the key settings in `.env`:
 5. In Nova Study, open **Google Classroom** and connect your Google account. Google will let you choose the account that has your Classroom courses; it does not need to match your Nova Study login email. If you had already connected Classroom before enabling Drive imports, choose **Change Google account / update permissions** to select the account and consent to the additional scope.
 
 The integration requests read-only access to courses, the signed-in student's coursework, and Google Drive. Google Drive's `drive.readonly` scope technically permits reading all files in that user's Drive; Nova Study only requests files attached to the selected Classroom coursework and imports Google Docs and PDFs. Other attachments remain links in the assignment brief. The imported notes and files are searchable through Nova Study. The integration does not submit work or change grades. Google classifies `drive.readonly` as a restricted scope; public deployment may require OAuth verification and a security assessment. See Google's [Drive scope guidance](https://developers.google.com/workspace/drive/api/guides/api-specific-auth).
+
+### YouTube Video Recommendations
+
+Enable the **YouTube Data API v3** in Google Cloud Console, create an API key restricted to that API, and set it as `YOUTUBE_API_KEY` in the backend environment. The dashboard uses the API to find embeddable videos for focus topics and plays them inline. Keep the key on the backend; do not add it to frontend environment variables.
 
 ---
 

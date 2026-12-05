@@ -31,6 +31,7 @@ from api.routers import (
     settings,
     subjects,
     tutor,
+    youtube,
 )
 from nova_study.ai.model_router import model_router
 from nova_study.ai.security import redact_secrets
@@ -242,6 +243,7 @@ app.include_router(subjects.router, prefix="/api")
 app.include_router(materials.router, prefix="/api")
 app.include_router(progress.router, prefix="/api")
 app.include_router(tutor.router, prefix="/api")
+app.include_router(youtube.router, prefix="/api")
 app.include_router(assessments.router, prefix="/api")
 app.include_router(knowledge.router, prefix="/api")
 app.include_router(learning_path.router, prefix="/api")

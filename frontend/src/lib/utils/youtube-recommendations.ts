@@ -5,7 +5,7 @@ export interface YoutubeRecommendation {
   subjectName: string
   topic: string
   reason: string
-  searchUrl: string
+  query: string
 }
 
 type GapTopic = Pick<KnowledgeGap, 'concept_id' | 'concept_name' | 'subject_name' | 'reason'>
@@ -47,12 +47,9 @@ export function buildYoutubeRecommendations(
     })
     .slice(0, Math.max(0, Math.floor(limit)))
     .map((item) => {
-      const query = `${item.topic} ${item.subjectName} tutorial explained`
-      const searchParams = new URLSearchParams({ search_query: query })
-
       return {
         ...item,
-        searchUrl: `https://www.youtube.com/results?${searchParams.toString()}`,
+        query: `${item.topic} ${item.subjectName} tutorial explained`,
       }
     })
 }
