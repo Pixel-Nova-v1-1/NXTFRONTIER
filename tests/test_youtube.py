@@ -13,6 +13,7 @@ async def test_search_youtube_videos_returns_embeddable_video_metadata(monkeypat
         assert request.url.params["key"] == "test-youtube-key"
         assert request.url.params["q"] == "Calculus limits tutorial"
         assert request.url.params["videoEmbeddable"] == "true"
+        assert request.url.params["maxResults"] == "3"
         return httpx.Response(
             200,
             json={
@@ -26,7 +27,17 @@ async def test_search_youtube_videos_returns_embeddable_video_metadata(monkeypat
                             "publishedAt": "2026-01-01T00:00:00Z",
                             "thumbnails": {"high": {"url": "https://img.example/video.jpg"}},
                         },
-                    }
+                    },
+                    {
+                        "id": {"videoId": "video-456"},
+                        "snippet": {
+                            "title": "Limits worked examples",
+                            "description": "More practice with limits",
+                            "channelTitle": "Math Lessons",
+                            "publishedAt": "2026-02-01T00:00:00Z",
+                            "thumbnails": {"medium": {"url": "https://img.example/video-2.jpg"}},
+                        },
+                    },
                 ]
             },
         )
@@ -49,7 +60,15 @@ async def test_search_youtube_videos_returns_embeddable_video_metadata(monkeypat
                     "thumbnail_url": "https://img.example/video.jpg",
                     "channel_title": "Study Channel",
                     "published_at": "2026-01-01T00:00:00Z",
-                }
+                },
+                {
+                    "video_id": "video-456",
+                    "title": "Limits worked examples",
+                    "description": "More practice with limits",
+                    "thumbnail_url": "https://img.example/video-2.jpg",
+                    "channel_title": "Math Lessons",
+                    "published_at": "2026-02-01T00:00:00Z",
+                },
             ],
         }
     ]

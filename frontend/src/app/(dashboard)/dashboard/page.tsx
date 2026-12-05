@@ -191,9 +191,7 @@ export default function DashboardPage() {
 
   const { data, isLoading, error } = useDashboard()
   const { data: materials = [], isLoading: materialsLoading } = useMaterials(selectedSubjectId)
-  const videoRecommendations = data
-    ? buildYoutubeRecommendations(data.weak_concepts, data.subjects)
-    : []
+  const videoRecommendations = buildYoutubeRecommendations(materials, data?.subjects ?? [])
   const youtubeQueries = videoRecommendations.map((recommendation) => recommendation.query)
   const {
     data: youtubeResults,
@@ -571,21 +569,25 @@ export default function DashboardPage() {
           <div>
             <h2 className="text-sm font-semibold text-foreground">YouTube recommendations</h2>
             <p className="mt-0.5 text-xs text-muted-foreground">
-              Study videos picked from your focus areas and subjects.
+              Videos selected from your uploaded study materials.
             </p>
           </div>
         </div>
 
-        {videoRecommendations.length === 0 ? (
+        {materialsLoading ? (
+          <p className="rounded-xl border border-border bg-muted/20 px-4 py-6 text-center text-xs text-muted-foreground">
+            Loading your study materials...
+          </p>
+        ) : videoRecommendations.length === 0 ? (
           <div className="rounded-xl border border-dashed border-border px-4 py-6 text-center">
             <p className="text-xs text-muted-foreground">
-              Add a subject to get study video suggestions.
+              Add study materials to get video recommendations for their topics.
             </p>
             <Link
-              href="/subjects"
+              href="/materials"
               className="mt-2 inline-flex text-xs font-medium text-primary hover:underline"
             >
-              Add a subject
+              Add study material
             </Link>
           </div>
         ) : (
@@ -600,45 +602,61 @@ export default function DashboardPage() {
           ) : (
             <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
               {videoRecommendations.map((recommendation) => {
-                const video = youtubeResults
+                const videos = youtubeResults
                   ?.find((result) => result.query === recommendation.query)
-                  ?.videos[0]
-                return (
-                  <article
-                    key={recommendation.id}
-                    className="overflow-hidden rounded-xl border border-border bg-muted/20"
-                  >
-                    <div className="relative aspect-video bg-black">
-                      {video ? (
-                        <iframe
-                          src={`https://www.youtube-nocookie.com/embed/${encodeURIComponent(video.video_id)}`}
-                          title={video.title}
-                          allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share"
-                          referrerPolicy="strict-origin-when-cross-origin"
-                          allowFullScreen
-                          loading="lazy"
-                          className="absolute inset-0 h-full w-full"
-                        />
-                      ) : (
-                        <div className="flex h-full items-center justify-center px-4 text-center text-xs text-muted-foreground">
-                          No matching video found for {recommendation.topic}.
-                        </div>
-                      )}
-                    </div>
-                    <div className="p-3">
+                  ?.videos ?? []
+                if (videos.length === 0) {
+                  return (
+                    <article
+                      key={recommendation.id}
+                      className="rounded-xl border border-dashed border-border bg-muted/20 p-4"
+                    >
                       <p className="text-[11px] font-medium uppercase tracking-wide text-muted-foreground">
                         {recommendation.subjectName}
                       </p>
-                      <h3 className="mt-1 line-clamp-2 text-sm font-semibold text-foreground">
-                        {video?.title || recommendation.topic}
+                      <h3 className="mt-1 text-sm font-semibold text-foreground">
+                        {recommendation.topic}
                       </h3>
-                      {video?.channel_title && (
-                        <p className="mt-1 truncate text-xs text-muted-foreground">
-                          {video.channel_title}
-                        </p>
-                      )}
-                    </div>
-                  </article>
+                      <p className="mt-3 text-xs text-muted-foreground">
+                        No matching videos found for this material.
+                      </p>
+                    </article>
+                  )
+                }
+                return (
+                  <div key={recommendation.id} className="contents">
+                    {videos.map((video) => (
+                      <article
+                        key={`${recommendation.id}-${video.video_id}`}
+                        className="overflow-hidden rounded-xl border border-border bg-muted/20"
+                      >
+                        <div className="relative aspect-video bg-black">
+                          <iframe
+                            src={`https://www.youtube-nocookie.com/embed/${encodeURIComponent(video.video_id)}`}
+                            title={video.title}
+                            allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share"
+                            referrerPolicy="strict-origin-when-cross-origin"
+                            allowFullScreen
+                            loading="lazy"
+                            className="absolute inset-0 h-full w-full"
+                          />
+                        </div>
+                        <div className="p-3">
+                          <p className="text-[11px] font-medium uppercase tracking-wide text-muted-foreground">
+                            {recommendation.subjectName} · {recommendation.topic}
+                          </p>
+                          <h3 className="mt-1 line-clamp-2 text-sm font-semibold text-foreground">
+                            {video.title}
+                          </h3>
+                          {video.channel_title && (
+                            <p className="mt-1 truncate text-xs text-muted-foreground">
+                              {video.channel_title}
+                            </p>
+                          )}
+                        </div>
+                      </article>
+                    ))}
+                  </div>
                 )
               })}
             </div>

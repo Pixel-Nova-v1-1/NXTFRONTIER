@@ -16,6 +16,7 @@ router = APIRouter(tags=["youtube"])
 
 YOUTUBE_SEARCH_URL = "https://www.googleapis.com/youtube/v3/search"
 MAX_QUERIES = 4
+MAX_VIDEOS_PER_QUERY = 3
 MAX_QUERY_LENGTH = 200
 
 
@@ -37,7 +38,7 @@ async def _search_videos(
                 "q": query,
                 "type": "video",
                 "videoEmbeddable": "true",
-                "maxResults": 1,
+                "maxResults": MAX_VIDEOS_PER_QUERY,
                 "order": "relevance",
             },
         )

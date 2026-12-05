@@ -1,4 +1,4 @@
-import type { KnowledgeGap, Subject } from '@/lib/types/novastudy'
+import type { StudyMaterial, Subject } from '@/lib/types/novastudy'
 
 export interface YoutubeRecommendation {
   id: string
@@ -8,34 +8,31 @@ export interface YoutubeRecommendation {
   query: string
 }
 
-type GapTopic = Pick<KnowledgeGap, 'concept_id' | 'concept_name' | 'subject_name' | 'reason'>
 type SubjectTopic = Pick<Subject, 'id' | 'name'>
+type MaterialTopic = Pick<
+  StudyMaterial,
+  'id' | 'title' | 'file_name' | 'subject_id' | 'subject_name'
+>
 
 export function buildYoutubeRecommendations(
-  weakConcepts: GapTopic[],
+  materials: MaterialTopic[],
   subjects: SubjectTopic[],
   limit = 4
 ): YoutubeRecommendation[] {
-  const focusTopics = weakConcepts
-    .map((gap) => ({
-      id: `concept-${gap.concept_id}`,
-      subjectName: gap.subject_name.trim(),
-      topic: gap.concept_name.trim(),
-      reason: gap.reason.trim() || 'Picked from a concept that needs more practice.',
-    }))
-    .filter((gap) => gap.topic && gap.subjectName)
-
-  const topics =
-    focusTopics.length > 0
-      ? focusTopics
-      : subjects
-      .map((subject) => ({
-        id: `subject-${subject.id}`,
-        subjectName: subject.name.trim(),
-        topic: subject.name.trim(),
-        reason: `Explore a video lesson for ${subject.name.trim()}.`,
-      }))
-      .filter((subject) => subject.topic)
+  const subjectNames = new Map(subjects.map((subject) => [subject.id, subject.name.trim()]))
+  const topics = materials
+    .map((material) => {
+      const topic = (material.title.trim() || material.file_name).replace(/\.[^.]+$/, '')
+      const subjectName =
+        material.subject_name?.trim() || subjectNames.get(material.subject_id) || ''
+      return {
+        id: `material-${material.id}`,
+        subjectName,
+        topic,
+        reason: `Based on your study material: ${topic}`,
+      }
+    })
+    .filter((material) => material.topic && material.subjectName)
 
   const seen = new Set<string>()
   return topics
@@ -49,7 +46,7 @@ export function buildYoutubeRecommendations(
     .map((item) => {
       return {
         ...item,
-        query: `${item.topic} ${item.subjectName} tutorial explained`,
+        query: `${item.topic} ${item.subjectName} study lesson`.slice(0, 200),
       }
     })
 }
