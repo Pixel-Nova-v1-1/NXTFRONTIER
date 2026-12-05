@@ -20,6 +20,7 @@ const sections = [
     paragraphs: [
       'Nova Study uses this information to operate your account, import and index study materials, track progress, and provide the learning tools you request.',
       'When you use AI features, your prompt and relevant study context may be sent to the configured AI provider to generate a response. Depending on the routing and fallback settings, providers may include Google Gemini, Groq, and NVIDIA NIM. Those providers process submitted content under their own terms and privacy practices.',
+      'If you request dashboard video recommendations, material titles, subject names, and extracted section headings from up to four recent materials are sent to the YouTube Data API to find videos. Full document text is not sent for this search.',
       'We do not sell personal information or use Google user data for advertising.',
     ],
   },
@@ -27,7 +28,7 @@ const sections = [
     title: 'Storage and service providers',
     paragraphs: [
       'The hosted service uses Supabase for authentication, its Postgres database for account and study records, and private Supabase Storage for uploaded files. Uploaded files are not stored in a public bucket; file links created by the app are temporary.',
-      'The service also relies on Render for backend hosting, Vercel for frontend hosting, and Google APIs for the Google Classroom features you enable. These providers process information as needed to provide their services.',
+      'The service also relies on Render for backend hosting, Vercel for frontend hosting, and Google APIs for YouTube recommendations and the Google Classroom features you enable. These providers process information as needed to provide their services.',
       'Google OAuth credentials are encrypted before Nova Study stores them. Your sign-in session is also kept in your browser so you can remain signed in.',
     ],
   },

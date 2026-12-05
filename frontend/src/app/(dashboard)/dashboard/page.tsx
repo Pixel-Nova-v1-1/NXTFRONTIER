@@ -191,7 +191,22 @@ export default function DashboardPage() {
 
   const { data, isLoading, error } = useDashboard()
   const { data: materials = [], isLoading: materialsLoading } = useMaterials(selectedSubjectId)
-  const videoRecommendations = buildYoutubeRecommendations(materials, data?.subjects ?? [])
+  const videoMaterials = materials.slice(0, 4)
+  const videoMaterialIds = videoMaterials.map((material) => material.id)
+  const {
+    data: detailedVideoMaterials = [],
+    isLoading: videoMaterialsLoading,
+    error: videoMaterialsError,
+  } = useQuery({
+    queryKey: ['youtube', 'material-details', videoMaterialIds],
+    queryFn: () => Promise.all(videoMaterials.map((material) => novaApi.getMaterial(material.id))),
+    enabled: Boolean(!materialsLoading && videoMaterialIds.length),
+    staleTime: 30 * 60 * 1000,
+  })
+  const videoRecommendations = buildYoutubeRecommendations(
+    detailedVideoMaterials,
+    data?.subjects ?? [],
+  )
   const youtubeQueries = videoRecommendations.map((recommendation) => recommendation.query)
   const {
     data: youtubeResults,
@@ -569,14 +584,18 @@ export default function DashboardPage() {
           <div>
             <h2 className="text-sm font-semibold text-foreground">YouTube recommendations</h2>
             <p className="mt-0.5 text-xs text-muted-foreground">
-              Videos selected from your uploaded study materials.
+              Videos selected from your materials and their section headings.
             </p>
           </div>
         </div>
 
-        {materialsLoading ? (
+        {materialsLoading || videoMaterialsLoading ? (
           <p className="rounded-xl border border-border bg-muted/20 px-4 py-6 text-center text-xs text-muted-foreground">
             Loading your study materials...
+          </p>
+        ) : videoMaterialsError ? (
+          <p role="alert" className="rounded-xl border border-destructive/30 bg-destructive/5 px-4 py-3 text-xs text-destructive">
+            {formatApiError(videoMaterialsError)}
           </p>
         ) : videoRecommendations.length === 0 ? (
           <div className="rounded-xl border border-dashed border-border px-4 py-6 text-center">

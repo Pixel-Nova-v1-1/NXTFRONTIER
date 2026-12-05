@@ -12,6 +12,10 @@ const materials = [
     title: 'Limits & Continuity',
     file_name: 'limits.pdf',
     subject_id: 'math',
+    chunks: [
+      { section_title: 'Squeeze Theorem', content: 'Full section text stays out of the query.' },
+      { section_title: 'Continuity', content: 'More full section text.' },
+    ],
   },
 ]
 
@@ -21,7 +25,9 @@ describe('buildYoutubeRecommendations', () => {
 
     expect(recommendation.topic).toBe('Limits & Continuity')
     expect(recommendation.subjectName).toBe('Mathematics')
-    expect(recommendation.query).toBe('Limits & Continuity Mathematics study lesson')
+    expect(recommendation.query).toBe(
+      'Squeeze Theorem Continuity Limits & Continuity Mathematics lecture tutorial'
+    )
   })
 
   it('limits video searches to four recent materials by default', () => {
@@ -30,6 +36,7 @@ describe('buildYoutubeRecommendations', () => {
         ...materials[0],
         id: `material-${index}`,
         title: `Lesson ${index}`,
+        chunks: [],
       })),
       subjects,
     )
