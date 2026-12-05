@@ -122,7 +122,7 @@ export function LandingPage() {
           <header className="header">
             <Link className="logo" href="/" aria-label="Nova Study Home">
               {/* eslint-disable-next-line @next/next/no-img-element */}
-              <img src="/assets/logo.webp" alt="" width={52} height={52} />
+              <img src="/nova-logo-mark.png" alt="Nova Study logo" width={52} height={52} />
             </Link>
 
             <nav className="nav-pill" aria-label="Primary">
@@ -284,7 +284,7 @@ export function LandingPage() {
               <div className="footer-brand">
                 <span className="footer-logo">
                   {/* eslint-disable-next-line @next/next/no-img-element */}
-                  <img src="/assets/logo.webp" alt="" width={36} height={36} />
+                  <img src="/nova-logo-mark.png" alt="Nova Study logo" width={36} height={36} />
                 </span>
                 <span className="footer-brand-name">Nova Study</span>
               </div>
