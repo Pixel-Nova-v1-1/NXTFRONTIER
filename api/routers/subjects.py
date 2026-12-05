@@ -1,5 +1,6 @@
 """Subjects, concepts, and concept-prerequisite management router."""
 
+import asyncio
 from typing import Optional
 
 from fastapi import APIRouter
@@ -8,6 +9,7 @@ from api.models import ConceptCreate, PrerequisiteCreate, SubjectCreate, Subject
 from nova_study.ai.gemini_client import gemini_client, is_gemini_configured
 from nova_study.ai.security import redact_secrets
 from nova_study.database.connection import (
+    _use_postgres,
     db_execute,
     db_fetch_all,
     db_fetch_one,
@@ -94,19 +96,14 @@ async def get_subject(subject_id: str):
     if not subject:
         raise NotFoundError(f"Subject '{subject_id}' not found")
 
-    materials = await db_fetch_all(
-        """
+    material_query = """
         SELECT id, subject_id, title, file_name, file_type, file_size, page_count,
                processing_status, processing_error, created_at, updated_at
         FROM study_materials
         WHERE subject_id = ?
         ORDER BY created_at DESC
-        """,
-        (subject_id,),
-    )
-
-    concepts = await db_fetch_all(
-        """
+    """
+    concept_query = """
         SELECT
             c.*,
             COALESCE(sm.attempts_count, 0) AS attempts_count,
@@ -119,21 +116,25 @@ async def get_subject(subject_id: str):
         LEFT JOIN student_mastery sm ON sm.concept_id = c.id AND sm.user_id = ?
         WHERE c.subject_id = ?
         ORDER BY c.created_at ASC
-        """,
-        (uid, subject_id),
-    )
-
-    prerequisites = await db_fetch_all(
-        """
+    """
+    prerequisite_query = """
         SELECT cp.id, cp.concept_id, c.name AS concept_name,
                cp.prerequisite_concept_id, pc.name AS prerequisite_name, cp.strength
         FROM concept_prerequisites cp
         JOIN concepts c ON c.id = cp.concept_id
         JOIN concepts pc ON pc.id = cp.prerequisite_concept_id
         WHERE c.subject_id = ?
-        """,
-        (subject_id,),
-    )
+    """
+    if _use_postgres():
+        materials, concepts, prerequisites = await asyncio.gather(
+            db_fetch_all(material_query, (subject_id,)),
+            db_fetch_all(concept_query, (uid, subject_id)),
+            db_fetch_all(prerequisite_query, (subject_id,)),
+        )
+    else:
+        materials = await db_fetch_all(material_query, (subject_id,))
+        concepts = await db_fetch_all(concept_query, (uid, subject_id))
+        prerequisites = await db_fetch_all(prerequisite_query, (subject_id,))
 
     avg_mastery = (
         round(sum(float(c["mastery_score"]) for c in concepts) / len(concepts) * 100, 1)

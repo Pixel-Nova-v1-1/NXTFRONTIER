@@ -1,6 +1,6 @@
 'use client'
 
-import { useRef, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { CheckCircle2, Play, Sparkles, XCircle } from 'lucide-react'
 import { toast } from 'sonner'
@@ -57,6 +57,17 @@ export default function AssessmentsPage() {
   const [submitOpId, setSubmitOpId] = useState<string | null>(null)
   const generateOp = useOperationProgress(generateOpId)
   const submitOp = useOperationProgress(submitOpId)
+
+  useEffect(() => {
+    const params = new URLSearchParams(window.location.search)
+    const requestedSubjectId = params.get('subjectId')
+    const requestedTopic = params.get('topic')
+    const timeoutId = window.setTimeout(() => {
+      if (requestedSubjectId) setSubjectId(requestedSubjectId)
+      if (requestedTopic) setTopic(requestedTopic)
+    }, 0)
+    return () => window.clearTimeout(timeoutId)
+  }, [])
 
   const { data: quizzes } = useQuery({
     queryKey: QUERY_KEYS.quizzes(effectiveSubjectId || undefined),

@@ -290,11 +290,28 @@ export default function MaterialsPage() {
             </div>
             <div className="space-y-1.5">
               <Label>Document File</Label>
-              <Input
-                type="file"
-                accept=".pdf,.pptx,.docx,.txt,.md,.markdown,.png,.jpg,.jpeg,.webp,.bmp"
-                onChange={(e) => setFile(e.target.files?.[0] || null)}
-              />
+              {file ? (
+                <div className="flex h-9 items-center gap-2 rounded-md border border-input bg-popover px-3">
+                  <span className="min-w-0 flex-1 truncate text-sm" title={file.name}>
+                    {file.name}
+                  </span>
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="sm"
+                    className="h-7 px-2"
+                    onClick={() => setFile(null)}
+                  >
+                    Remove
+                  </Button>
+                </div>
+              ) : (
+                <Input
+                  type="file"
+                  accept=".pdf,.pptx,.docx,.txt,.md,.markdown,.png,.jpg,.jpeg,.webp,.bmp"
+                  onChange={(e) => setFile(e.target.files?.[0] || null)}
+                />
+              )}
             </div>
             <Button
               type="submit"

@@ -132,10 +132,13 @@ export default function LearningPathPage() {
                 </p>
               ) : (
                 data.recommended.map((rec) => {
-                  const launchHref =
+                  const isTutorActivity =
                     rec.activity_type === 'ask_tutor' || rec.activity_type === 'learn_concept'
-                      ? `/tutor?subjectId=${rec.subject_id}`
-                      : `/assessments?subjectId=${rec.subject_id}`
+                  const launchParams = new URLSearchParams({ subjectId: rec.subject_id })
+                  if (rec.concept_name) {
+                    launchParams.set(isTutorActivity ? 'prompt' : 'topic', rec.concept_name)
+                  }
+                  const launchHref = `${isTutorActivity ? '/tutor' : '/assessments'}?${launchParams.toString()}`
                   return (
                     <div
                       key={rec.id}

@@ -1,5 +1,6 @@
 """Comprehensive unit, integration, and acceptance tests for Nova Study."""
 
+import asyncio
 from io import BytesIO
 from pathlib import Path
 from unittest.mock import AsyncMock, patch
@@ -119,6 +120,36 @@ def test_image_extraction_handles_clear_or_blank_gracefully(tmp_path):
         assert res.file_type == "image"
     except Exception as exc:
         assert "OCR" in str(exc) or "readable text" in str(exc)
+
+
+@pytest.mark.asyncio
+async def test_subject_detail_fetches_related_data_concurrently(monkeypatch):
+    from api.routers import subjects
+
+    active_fetches = 0
+    max_active_fetches = 0
+
+    async def fake_fetch_one(sql, params=()):
+        return {"id": "sub_test", "name": "Mathematics"}
+
+    async def fake_fetch_all(sql, params=()):
+        nonlocal active_fetches, max_active_fetches
+        active_fetches += 1
+        max_active_fetches = max(max_active_fetches, active_fetches)
+        await asyncio.sleep(0)
+        active_fetches -= 1
+        return []
+
+    monkeypatch.setattr(subjects, "db_fetch_one", fake_fetch_one)
+    monkeypatch.setattr(subjects, "db_fetch_all", fake_fetch_all)
+    monkeypatch.setattr(subjects, "_use_postgres", lambda: True)
+
+    result = await subjects.get_subject("sub_test")
+
+    assert max_active_fetches == 3
+    assert result["materials"] == []
+    assert result["concepts"] == []
+    assert result["prerequisites"] == []
 
 
 @pytest.mark.asyncio
