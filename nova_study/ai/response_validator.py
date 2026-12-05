@@ -118,7 +118,8 @@ def validate_tutor_payload(data: Any) -> TutorSynthesisSchema:
 
 def validate_quiz_payload(data: Any) -> QuizPayloadSchema:
     try:
-        validated = QuizPayloadSchema.model_validate(data)
+        payload = {"questions": data} if isinstance(data, list) else data
+        validated = QuizPayloadSchema.model_validate(payload)
         validated.title = normalize_ai_markdown(validated.title)
         for q in validated.questions:
             q.prompt = normalize_ai_markdown(q.prompt)

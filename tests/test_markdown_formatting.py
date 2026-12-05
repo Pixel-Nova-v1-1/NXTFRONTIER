@@ -1,6 +1,10 @@
 """Tests for AI Markdown output formatting normalization."""
 
-from nova_study.ai.response_validator import normalize_ai_markdown, validate_tutor_payload
+from nova_study.ai.response_validator import (
+    normalize_ai_markdown,
+    validate_quiz_payload,
+    validate_tutor_payload,
+)
 
 
 def test_normalize_ai_markdown_unescapes_prose_newlines_and_preserves_code_and_math():
@@ -33,3 +37,17 @@ def test_validate_tutor_payload_normalizes_answer_and_followups():
     )
     assert payload.answer == "**Topic**\n\n- Point one\n- Point two"
     assert payload.suggested_followups == ["Compare A and B\nwith an example"]
+
+
+def test_validate_quiz_payload_accepts_a_top_level_question_list():
+    payload = validate_quiz_payload(
+        [
+            {
+                "prompt": "What do mitochondria produce?",
+                "correct_answer": "ATP",
+            }
+        ]
+    )
+
+    assert payload.title == "Study Quiz"
+    assert payload.questions[0].prompt == "What do mitochondria produce?"
