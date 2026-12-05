@@ -131,6 +131,19 @@ async def get_mind_maps(
     )
 
 
+@router.post("/mind-maps/topics")
+async def extract_mind_map_topics(payload: MindMapGenerateRequest):
+    """Extract topic labels for recommendations without saving a mind map."""
+    return await generate_mind_map(
+        subject_id=payload.subject_id,
+        material_id=payload.material_id,
+        focus_topic=payload.focus_topic,
+        user_id=get_active_user_id(),
+        operation_id=payload.operation_id,
+        persist=False,
+    )
+
+
 @router.post("/mind-maps/generate")
 async def create_mind_map(payload: MindMapGenerateRequest):
     """Generate and persist a hierarchical mind map grounded in uploaded study materials."""

@@ -20,7 +20,7 @@ const sections = [
     paragraphs: [
       'Nova Study uses this information to operate your account, import and index study materials, track progress, and provide the learning tools you request.',
       'When you use AI features, your prompt and relevant study context may be sent to the configured AI provider to generate a response. Depending on the routing and fallback settings, providers may include Google Gemini, Groq, and NVIDIA NIM. Those providers process submitted content under their own terms and privacy practices.',
-      'If you request dashboard video recommendations, material titles, subject names, and extracted section headings from up to four recent materials are sent to the YouTube Data API to find videos. Full document text is not sent for this search.',
+      'If you request dashboard video recommendations, saved mind-map labels are used when available. Otherwise, Nova Study temporarily extracts topics from study materials; if an AI provider is configured, up to 14 sanitized excerpts and tracked concepts may be sent to that provider for topic extraction. The extracted topics are not saved as a mind map. Topic labels, material titles, subject names, and section headings from up to four recent materials are sent to the YouTube Data API to find videos. Full document text is not sent to YouTube.',
       'We do not sell personal information or use Google user data for advertising.',
     ],
   },

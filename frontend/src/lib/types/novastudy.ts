@@ -350,6 +350,12 @@ export interface MindMapDetail extends MindMapSummary {
   root_node: MindMapNode
 }
 
+export interface MindMapTopicExtraction {
+  subject_id: string
+  material_id: string | null
+  root_node: MindMapNode
+}
+
 export interface ClassroomStatus {
   configured: boolean
   connected: boolean

@@ -203,9 +203,88 @@ export default function DashboardPage() {
     enabled: Boolean(!materialsLoading && videoMaterialIds.length),
     staleTime: 30 * 60 * 1000,
   })
+  const {
+    data: mindMapSummaries = [],
+    isLoading: mindMapsLoading,
+    error: mindMapsError,
+  } = useQuery({
+    queryKey: ['mind-maps', 'youtube', selectedSubjectId, videoMaterialIds],
+    queryFn: () => novaApi.listMindMaps(selectedSubjectId),
+    enabled: Boolean(!materialsLoading && videoMaterialIds.length),
+    staleTime: 30 * 60 * 1000,
+  })
+  const videoMaterialIdSet = new Set(videoMaterialIds)
+  const videoSubjectIdSet = new Set(videoMaterials.map((material) => material.subject_id))
+  const mindMapsByMaterial = new Map<string, string>()
+  const mindMapsBySubject = new Map<string, string>()
+  for (const mindMap of mindMapSummaries) {
+    if (
+      mindMap.material_id &&
+      videoMaterialIdSet.has(mindMap.material_id) &&
+      !mindMapsByMaterial.has(mindMap.material_id)
+    ) {
+      mindMapsByMaterial.set(mindMap.material_id, mindMap.id)
+    } else if (
+      !mindMap.material_id &&
+      mindMap.subject_id &&
+      videoSubjectIdSet.has(mindMap.subject_id) &&
+      !mindMapsBySubject.has(mindMap.subject_id)
+    ) {
+      mindMapsBySubject.set(mindMap.subject_id, mindMap.id)
+    }
+  }
+  const mindMapIds = [...new Set([...mindMapsByMaterial.values(), ...mindMapsBySubject.values()])]
+  const topicExtractionSubjectIds = [
+    ...new Set(
+      videoMaterials
+        .filter(
+          (material) =>
+            !mindMapsByMaterial.has(material.id) &&
+            !mindMapsBySubject.has(material.subject_id),
+        )
+        .map((material) => material.subject_id),
+    ),
+  ]
+  const {
+    data: videoMindMaps = [],
+    isLoading: videoMindMapsLoading,
+    error: videoMindMapsError,
+  } = useQuery({
+    queryKey: ['youtube', 'mind-map-details', mindMapIds],
+    queryFn: () => Promise.all(mindMapIds.map((id) => novaApi.getMindMap(id))),
+    enabled: Boolean(!mindMapsLoading && mindMapIds.length),
+    staleTime: 30 * 60 * 1000,
+  })
+  const {
+    data: extractedTopicMaps = [],
+    isLoading: topicExtractionLoading,
+    error: topicExtractionError,
+  } = useQuery({
+    queryKey: [
+      'youtube',
+      'mind-map-topic-extraction',
+      topicExtractionSubjectIds,
+      videoMaterialIds,
+    ],
+    queryFn: ({ signal }) =>
+      Promise.all(
+        topicExtractionSubjectIds.map((subjectId) =>
+          novaApi.extractMindMapTopics({ subject_id: subjectId }, { signal }),
+        ),
+      ),
+    enabled: Boolean(
+      !videoMaterialsLoading &&
+        !videoMaterialsError &&
+        !mindMapsLoading &&
+        topicExtractionSubjectIds.length,
+    ),
+    staleTime: 30 * 60 * 1000,
+    retry: false,
+  })
   const videoRecommendations = buildYoutubeRecommendations(
     detailedVideoMaterials,
     data?.subjects ?? [],
+    [...videoMindMaps, ...extractedTopicMaps],
   )
   const youtubeQueries = videoRecommendations.map((recommendation) => recommendation.query)
   const {
@@ -215,7 +294,19 @@ export default function DashboardPage() {
   } = useQuery({
     queryKey: ['youtube', 'recommendations', youtubeQueries],
     queryFn: () => novaApi.searchYoutubeVideos(youtubeQueries),
-    enabled: Boolean(data && youtubeQueries.length),
+    enabled: Boolean(
+      data &&
+        youtubeQueries.length &&
+        !materialsLoading &&
+        !videoMaterialsLoading &&
+        !mindMapsLoading &&
+        !videoMindMapsLoading &&
+        !topicExtractionLoading &&
+        !videoMaterialsError &&
+        !mindMapsError &&
+        !videoMindMapsError &&
+        !topicExtractionError,
+    ),
     staleTime: 30 * 60 * 1000,
   })
 
@@ -584,18 +675,30 @@ export default function DashboardPage() {
           <div>
             <h2 className="text-sm font-semibold text-foreground">YouTube recommendations</h2>
             <p className="mt-0.5 text-xs text-muted-foreground">
-              Videos selected from your materials and their section headings.
+              Videos based on mind-map topics from your uploaded materials.
             </p>
           </div>
         </div>
 
-        {materialsLoading || videoMaterialsLoading ? (
+        {materialsLoading ||
+        videoMaterialsLoading ||
+        mindMapsLoading ||
+        videoMindMapsLoading ||
+        topicExtractionLoading ? (
           <p className="rounded-xl border border-border bg-muted/20 px-4 py-6 text-center text-xs text-muted-foreground">
-            Loading your study materials...
+            Finding topics from your study materials...
           </p>
-        ) : videoMaterialsError ? (
+        ) : videoMaterialsError ||
+          mindMapsError ||
+          videoMindMapsError ||
+          topicExtractionError ? (
           <p role="alert" className="rounded-xl border border-destructive/30 bg-destructive/5 px-4 py-3 text-xs text-destructive">
-            {formatApiError(videoMaterialsError)}
+            {formatApiError(
+              videoMaterialsError ||
+                mindMapsError ||
+                videoMindMapsError ||
+                topicExtractionError,
+            )}
           </p>
         ) : videoRecommendations.length === 0 ? (
           <div className="rounded-xl border border-dashed border-border px-4 py-6 text-center">
@@ -634,8 +737,9 @@ export default function DashboardPage() {
                         {recommendation.subjectName}
                       </p>
                       <h3 className="mt-1 text-sm font-semibold text-foreground">
-                        {recommendation.topic}
+                        {recommendation.sourceTitle}
                       </h3>
+                      <p className="mt-1 text-xs text-muted-foreground">{recommendation.topic}</p>
                       <p className="mt-3 text-xs text-muted-foreground">
                         No matching videos found for this material.
                       </p>
@@ -662,7 +766,10 @@ export default function DashboardPage() {
                         </div>
                         <div className="p-3">
                           <p className="text-[11px] font-medium uppercase tracking-wide text-muted-foreground">
-                            {recommendation.subjectName} · {recommendation.topic}
+                            {recommendation.subjectName} · {recommendation.sourceTitle}
+                          </p>
+                          <p className="mt-1 text-xs font-medium text-red-500">
+                            {recommendation.topic}
                           </p>
                           <h3 className="mt-1 line-clamp-2 text-sm font-semibold text-foreground">
                             {video.title}

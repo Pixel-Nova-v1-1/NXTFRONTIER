@@ -224,8 +224,9 @@ async def generate_mind_map(
     focus_topic: Optional[str] = None,
     user_id: str = DEFAULT_USER_ID,
     operation_id: Optional[str] = None,
+    persist: bool = True,
 ) -> dict[str, Any]:
-    """Generate and persist a NotebookLM-style interactive mind map grounded in study materials."""
+    """Generate a mind map tree, optionally persisting it as an interactive mind map."""
     def _emit(
         *,
         lifecycle: str,
@@ -390,8 +391,12 @@ async def generate_mind_map(
         mode="determinate",
         percent=90.0,
         stage="saving",
-        stage_label="Normalizing & saving mind map",
-        description="Building interactive branch layout...",
+        stage_label="Normalizing & saving mind map" if persist else "Preparing topic labels",
+        description=(
+            "Building interactive branch layout..."
+            if persist
+            else "Extracting topics from study materials..."
+        ),
     )
 
     root_node, node_count = _normalize_tree(
@@ -401,6 +406,23 @@ async def generate_mind_map(
         color_key="emerald",
         mastery_lookup=mastery_lookup,
     )
+
+    if not persist:
+        if not chunks and not concepts:
+            root_node["children"] = []
+        _emit(
+            lifecycle="completed",
+            mode="determinate",
+            percent=100.0,
+            stage="completed",
+            stage_label="Topics ready",
+            description=f"Extracted topics from {len(chunks)} study excerpt(s).",
+        )
+        return {
+            "subject_id": subject_id,
+            "material_id": material_id,
+            "root_node": root_node,
+        }
 
     map_id = new_id("map")
     title = str(root_node["label"] or focus_topic or (material["title"] if material else subject["name"]))

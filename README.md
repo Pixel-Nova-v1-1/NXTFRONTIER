@@ -109,7 +109,7 @@ The integration requests read-only access to courses, the signed-in student's co
 
 ### YouTube Video Recommendations
 
-Enable the **YouTube Data API v3** in Google Cloud Console, create an API key restricted to that API, and set it as `YOUTUBE_API_KEY` in the backend environment. The dashboard uses material titles, subject names, and extracted section headings to find embeddable videos and plays them inline; it does not send full document text. Keep the key on the backend; do not add it to frontend environment variables.
+Enable the **YouTube Data API v3** in Google Cloud Console, create an API key restricted to that API, and set it as `YOUTUBE_API_KEY` in the backend environment. The dashboard uses saved mind-map node labels when available. Otherwise, it temporarily extracts topics from study materials using the configured AI provider or a deterministic fallback; this does not save a mind map. Topic labels, material titles, subject names, and extracted section headings are used to find embeddable videos and play them inline. Full document text is not sent to YouTube. Keep the key on the backend; do not add it to frontend environment variables.
 
 ---
 

@@ -11,6 +11,7 @@ import type {
   LearningRecommendation,
   MindMapDetail,
   MindMapSummary,
+  MindMapTopicExtraction,
   MistakeRecord,
   PrerequisiteEdge,
   QuizDetail,
@@ -322,6 +323,19 @@ export const novaApi = {
   },
   getMindMap: async (id: string): Promise<MindMapDetail> => {
     const { data } = await apiClient.get(`/mind-maps/${id}`)
+    return data
+  },
+  extractMindMapTopics: async (
+    payload: {
+      subject_id: string
+      material_id?: string | null
+      focus_topic?: string | null
+    },
+    options?: { signal?: AbortSignal },
+  ): Promise<MindMapTopicExtraction> => {
+    const { data } = await apiClient.post('/mind-maps/topics', payload, {
+      signal: options?.signal,
+    })
     return data
   },
   generateMindMap: async (

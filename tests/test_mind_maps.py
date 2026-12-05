@@ -70,6 +70,33 @@ def test_deterministic_mind_map_generation_expansion_and_crud(isolated_mindmap_d
         assert deleted.json()["deleted"] is True
 
 
+def test_topic_extraction_does_not_save_a_mind_map(isolated_mindmap_db):
+    with TestClient(app) as client:
+        sub = client.post("/api/subjects", json={"name": "Biology"}).json()
+        up = client.post(
+            "/api/materials/upload",
+            data={"subject_id": sub["id"], "title": "Cell Biology.md", "process_async": "false"},
+            files={
+                "file": (
+                    "cells.md",
+                    io.BytesIO(b"# Cell Structure\nCells contain a nucleus and membrane."),
+                    "text/markdown",
+                )
+            },
+        )
+        assert up.status_code == 200
+
+        extracted = client.post(
+            "/api/mind-maps/topics",
+            json={"subject_id": sub["id"]},
+        )
+
+        assert extracted.status_code == 200
+        assert extracted.json()["subject_id"] == sub["id"]
+        assert extracted.json()["root_node"]["children"]
+        assert client.get(f"/api/mind-maps?subject_id={sub['id']}").json() == []
+
+
 def test_ai_powered_mind_map_generation_with_citations(isolated_mindmap_db, monkeypatch):
     monkeypatch.setenv("GEMINI_API_KEY", "test-gemini-key-123456")
 
