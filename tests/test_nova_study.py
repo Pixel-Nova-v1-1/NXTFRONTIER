@@ -129,15 +129,19 @@ async def test_subject_detail_fetches_related_data_concurrently(monkeypatch):
     active_fetches = 0
     max_active_fetches = 0
 
-    async def fake_fetch_one(sql, params=()):
-        return {"id": "sub_test", "name": "Mathematics"}
-
-    async def fake_fetch_all(sql, params=()):
+    async def track_fetch():
         nonlocal active_fetches, max_active_fetches
         active_fetches += 1
         max_active_fetches = max(max_active_fetches, active_fetches)
         await asyncio.sleep(0)
         active_fetches -= 1
+
+    async def fake_fetch_one(sql, params=()):
+        await track_fetch()
+        return {"id": "sub_test", "name": "Mathematics"}
+
+    async def fake_fetch_all(sql, params=()):
+        await track_fetch()
         return []
 
     monkeypatch.setattr(subjects, "db_fetch_one", fake_fetch_one)
@@ -146,10 +150,29 @@ async def test_subject_detail_fetches_related_data_concurrently(monkeypatch):
 
     result = await subjects.get_subject("sub_test")
 
-    assert max_active_fetches == 3
+    assert max_active_fetches == 4
     assert result["materials"] == []
     assert result["concepts"] == []
     assert result["prerequisites"] == []
+
+
+@pytest.mark.asyncio
+async def test_subject_detail_sqlite_queries_keep_owner_scope(isolated_db):
+    await run_migrations()
+    with TestClient(app) as client:
+        subject = client.post("/api/subjects", json={"name": "Mathematics"}).json()
+        concept = client.post(
+            f"/api/subjects/{subject['id']}/concepts",
+            json={"name": "Algebra"},
+        ).json()
+
+        response = client.get(f"/api/subjects/{subject['id']}")
+
+        assert response.status_code == 200
+        detail = response.json()
+        assert detail["concept_count"] == 1
+        assert detail["concepts"][0]["id"] == concept["id"]
+        assert detail["materials"] == []
 
 
 @pytest.mark.asyncio

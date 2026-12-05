@@ -92,15 +92,15 @@ async def create_subject(payload: SubjectCreate):
 async def get_subject(subject_id: str):
     """Get full subject detail including concepts, prerequisites, and materials."""
     uid = get_active_user_id()
-    subject = await db_fetch_one("SELECT * FROM subjects WHERE id = ? AND user_id = ?", (subject_id, uid))
-    if not subject:
-        raise NotFoundError(f"Subject '{subject_id}' not found")
-
+    subject_query = "SELECT * FROM subjects WHERE id = ? AND user_id = ?"
     material_query = """
         SELECT id, subject_id, title, file_name, file_type, file_size, page_count,
                processing_status, processing_error, created_at, updated_at
-        FROM study_materials
-        WHERE subject_id = ?
+        FROM study_materials m
+        WHERE m.subject_id = ?
+          AND EXISTS (
+              SELECT 1 FROM subjects s WHERE s.id = m.subject_id AND s.user_id = ?
+          )
         ORDER BY created_at DESC
     """
     concept_query = """
@@ -113,8 +113,9 @@ async def get_subject(subject_id: str):
             COALESCE(sm.mastery_level, 'not_started') AS mastery_level,
             sm.last_studied_at
         FROM concepts c
+        JOIN subjects s ON s.id = c.subject_id
         LEFT JOIN student_mastery sm ON sm.concept_id = c.id AND sm.user_id = ?
-        WHERE c.subject_id = ?
+        WHERE c.subject_id = ? AND s.user_id = ?
         ORDER BY c.created_at ASC
     """
     prerequisite_query = """
@@ -123,18 +124,29 @@ async def get_subject(subject_id: str):
         FROM concept_prerequisites cp
         JOIN concepts c ON c.id = cp.concept_id
         JOIN concepts pc ON pc.id = cp.prerequisite_concept_id
-        WHERE c.subject_id = ?
+        JOIN subjects s ON s.id = c.subject_id
+        WHERE c.subject_id = ? AND s.user_id = ?
     """
     if _use_postgres():
-        materials, concepts, prerequisites = await asyncio.gather(
-            db_fetch_all(material_query, (subject_id,)),
-            db_fetch_all(concept_query, (uid, subject_id)),
-            db_fetch_all(prerequisite_query, (subject_id,)),
+        subject, materials, concepts, prerequisites = await asyncio.gather(
+            db_fetch_one(subject_query, (subject_id, uid)),
+            db_fetch_all(material_query, (subject_id, uid)),
+            db_fetch_all(concept_query, (uid, subject_id, uid)),
+            db_fetch_all(prerequisite_query, (subject_id, uid)),
         )
     else:
-        materials = await db_fetch_all(material_query, (subject_id,))
-        concepts = await db_fetch_all(concept_query, (uid, subject_id))
-        prerequisites = await db_fetch_all(prerequisite_query, (subject_id,))
+        subject = await db_fetch_one(subject_query, (subject_id, uid))
+        if not subject:
+            raise NotFoundError(f"Subject '{subject_id}' not found")
+        materials = await db_fetch_all(
+            material_query,
+            (subject_id, uid),
+        )
+        concepts = await db_fetch_all(concept_query, (uid, subject_id, uid))
+        prerequisites = await db_fetch_all(prerequisite_query, (subject_id, uid))
+
+    if not subject:
+        raise NotFoundError(f"Subject '{subject_id}' not found")
 
     avg_mastery = (
         round(sum(float(c["mastery_score"]) for c in concepts) / len(concepts) * 100, 1)

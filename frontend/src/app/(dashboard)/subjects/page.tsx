@@ -2,7 +2,10 @@
 
 import { useState } from 'react'
 import Link from 'next/link'
+import { useQueryClient } from '@tanstack/react-query'
 import { BookOpen, FileText, Network, Plus, Trash2 } from 'lucide-react'
+import { novaApi } from '@/lib/api/novastudy'
+import { QUERY_KEYS } from '@/lib/api/query-client'
 import { useCreateSubject, useDeleteSubject, useSubjects } from '@/lib/hooks/use-novastudy'
 import { PageHeader } from '@/components/common/PageHeader'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
@@ -23,6 +26,7 @@ import { ConfirmDialog } from '@/components/common/ConfirmDialog'
 import { LoadingSpinner } from '@/components/common/LoadingSpinner'
 
 export default function SubjectsPage() {
+  const queryClient = useQueryClient()
   const { data: subjects, isLoading } = useSubjects()
   const createSubject = useCreateSubject()
   const deleteSubject = useDeleteSubject()
@@ -32,6 +36,14 @@ export default function SubjectsPage() {
   const [description, setDescription] = useState('')
   const [examDate, setExamDate] = useState('')
   const [deleteId, setDeleteId] = useState<string | null>(null)
+
+  const prefetchSubject = (subjectId: string) => {
+    void queryClient.prefetchQuery({
+      queryKey: QUERY_KEYS.subject(subjectId),
+      queryFn: () => novaApi.getSubject(subjectId),
+      staleTime: 60 * 1000,
+    })
+  }
 
   const handleCreate = async (e: React.FormEvent) => {
     e.preventDefault()
@@ -84,7 +96,12 @@ export default function SubjectsPage() {
             <Card key={sub.id} className="flex flex-col justify-between">
               <CardHeader>
                 <div className="flex items-start justify-between gap-2">
-                  <Link href={`/subjects/${sub.id}`} className="hover:underline">
+                  <Link
+                    href={`/subjects/${sub.id}`}
+                    className="hover:underline"
+                    onMouseEnter={() => prefetchSubject(sub.id)}
+                    onFocus={() => prefetchSubject(sub.id)}
+                  >
                     <CardTitle className="text-lg font-display">{sub.name}</CardTitle>
                   </Link>
                   <Button
@@ -119,7 +136,12 @@ export default function SubjectsPage() {
                     {sub.concept_count} concept(s)
                   </span>
                 </div>
-                <Link href={`/subjects/${sub.id}`} className="block">
+                <Link
+                  href={`/subjects/${sub.id}`}
+                  className="block"
+                  onMouseEnter={() => prefetchSubject(sub.id)}
+                  onFocus={() => prefetchSubject(sub.id)}
+                >
                   <Button variant="outline" size="sm" className="w-full">
                     Open Subject Workspace
                   </Button>
