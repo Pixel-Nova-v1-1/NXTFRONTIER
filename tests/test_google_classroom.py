@@ -67,6 +67,7 @@ async def test_classroom_oauth_state_is_one_time_and_tokens_are_persisted(
         assert start.status_code == 200
         authorization_params = parse_qs(urlparse(start.json()["authorization_url"]).query)
         state = authorization_params["state"][0]
+        assert authorization_params["prompt"] == ["select_account consent"]
         assert "https://www.googleapis.com/auth/drive.readonly" in authorization_params["scope"][0]
 
         with (

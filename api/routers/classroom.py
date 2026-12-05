@@ -601,7 +601,7 @@ async def start_oauth():
             "scope": CLASSROOM_SCOPES,
             "access_type": "offline",
             "include_granted_scopes": "true",
-            "prompt": "consent",
+            "prompt": "select_account consent",
             "state": state,
         }
     )

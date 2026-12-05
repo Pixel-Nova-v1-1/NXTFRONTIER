@@ -178,6 +178,8 @@ export default function ClassroomPage() {
             Nova Study reads your active courses and coursework. Google&apos;s Drive permission
             covers files in your Drive, but Nova Study only downloads Google Docs and PDFs attached
             to coursework you import. It never submits work or changes grades.
+            {' '}Choose the Google account that has your Classroom courses when prompted; it can be
+            different from your Nova Study login email.
           </CardDescription>
         </CardHeader>
         <CardContent className="space-y-4">
@@ -200,7 +202,9 @@ export default function ClassroomPage() {
                   onClick={() => connectMutation.mutate()}
                   disabled={connectMutation.isPending}
                 >
-                  {connectMutation.isPending ? 'Opening Google...' : 'Update Drive permission'}
+                  {connectMutation.isPending
+                    ? 'Opening Google...'
+                    : 'Change Google account / update permissions'}
                 </Button>
                 <Button
                   variant="outline"
